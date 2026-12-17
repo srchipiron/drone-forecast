@@ -22,7 +22,7 @@ const DNI_MAX = 1361;
  * @param {number|null} p.global   radiación global horizontal (W/m²)
  * @param {number|null} p.directa  directa sobre horizontal (W/m²)
  * @param {number|null} p.difusa   difusa horizontal (W/m²)
- * @param {number} p.ms            instante del dato (Open-Meteo da la media de la hora anterior)
+ * @param {number} p.ms            inicio del tramo de una hora
  * @param {number} p.lat
  * @param {number} p.lon
  * @param {number} p.inclinacion   grados sobre la horizontal (0 = plano)
@@ -31,8 +31,9 @@ const DNI_MAX = 1361;
  */
 export function irradianciaPanel({ global, directa, difusa, ms, lat, lon, inclinacion, orientacion }) {
   if (![global, directa, difusa, ms, lat, lon, inclinacion, orientacion].every(Number.isFinite)) return null;
-  // Open-Meteo da la media de la hora que acaba en `ms`: el sol, a media hora.
-  const sol = posicionSol(ms - 1800000, lat, lon);
+  // `ms` es el inicio del tramo de una hora (meteo.js ya ha corrido el dato
+  // de Open-Meteo, que es la media de la hora anterior): el sol, a media hora.
+  const sol = posicionSol(ms + 1800000, lat, lon);
   const b = inclinacion * RAD;
   const difusaCielo = difusa * (1 + Math.cos(b)) / 2;
   const suelo = global * ALBEDO * (1 - Math.cos(b)) / 2;

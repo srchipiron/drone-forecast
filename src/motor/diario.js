@@ -64,6 +64,7 @@ export function diarioValido(lista) {
       Number.isFinite(e.ms) &&
       e.lugar &&
       Number.isFinite(e.lugar.lat) &&
+      Number.isFinite(e.lugar.lon) &&
       e.valoracion in VALORACIONES &&
       e.prevision &&
       typeof e.prevision.estado === 'string',
@@ -81,6 +82,7 @@ const NOMBRE_AVISO = {
   hielo: 'hielo en las hélices',
   tormenta: 'riesgo de tormenta',
   turbulencia: 'turbulencia',
+  'turbulencia-insp': 'turbulencia junto a estructuras',
   visibilidad: 'visibilidad',
   techo: 'nubes bajas',
   kp: 'Kp',

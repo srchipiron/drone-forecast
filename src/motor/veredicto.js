@@ -45,7 +45,7 @@ function fRachas(h, ctx) {
   let estado = escalonMax(h.rachaAlt, dron.maxViento * 0.8, dron.maxViento);
   let detalle = 'Estimadas en altura a partir de la racha a 10 m';
   const m = h.rachaModelos;
-  if (m && Number.isFinite(m.valor) && m.valor > dron.maxViento && (estado === 'ok' || estado === 'precaucion')) {
+  if (m && Number.isFinite(m.valor) && m.valor > dron.maxViento && estado !== 'no') {
     estado = 'precaucion';
     detalle = `${NOMBRES_MODELO[m.modelo] ?? m.modelo} ve rachas de ${fmtViento(m.valor, ajustes.unidades)}, por encima del límite de tu dron`;
   }

@@ -46,7 +46,8 @@ test('consenso: dispersión entre modelos y modelos que faltan', () => {
 });
 
 test('consenso: las rachas de cada modelo, aunque solo un modelo traiga viento', () => {
-  const c = leerConsenso({ hourly: { time: [100], wind_speed_10m_gfs_seamless: [5], wind_gusts_10m_gfs_seamless: [9], wind_gusts_10m_ecmwf_ifs025: [14], wind_gusts_10m_icon_seamless: [null] } });
+  // Las rachas son el máximo de la hora anterior: las del tramo de las 100 s llegan con la etiqueta siguiente.
+  const c = leerConsenso({ hourly: { time: [100, 3700], wind_speed_10m_gfs_seamless: [5, 5], wind_gusts_10m_gfs_seamless: [1, 9], wind_gusts_10m_ecmwf_ifs025: [2, 14], wind_gusts_10m_icon_seamless: [3, null] } });
   assert.deepEqual(c.get(100000).rachas, { gfs_seamless: 9, ecmwf_ifs025: 14 });
   assert.equal(c.get(100000).dispersion, null, 'con un solo viento no hay dispersión');
   assert.match(urlConsenso(40.4, -3.7), /hourly=wind_speed_10m,wind_gusts_10m&/);

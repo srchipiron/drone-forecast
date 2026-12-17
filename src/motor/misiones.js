@@ -118,8 +118,10 @@ function inspeccion(h, ctx) {
   const exceso = Number.isFinite(h.racha10) && Number.isFinite(h.viento10) ? h.racha10 - h.viento10 : null;
   return [
     factor(
-      'turbulencia',
-      'Turbulencia',
+      // Distinto del «turbulencia» general: con el mismo id, al juntar los
+      // puntos de un trabajo uno pisaba al otro.
+      'turbulencia-insp',
+      'Turbulencia junto a estructuras',
       escalonMax(exceso, 4, 7),
       Number.isFinite(exceso) ? `+${fmtViento(exceso, ctx.ajustes.unidades)} en rachas` : '—',
       'Cerca de estructuras las rachas golpean más',

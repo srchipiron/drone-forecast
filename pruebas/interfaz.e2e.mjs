@@ -1142,6 +1142,61 @@ try {
   assert.match(await p4.textContent('#ahora'), /31 °C/, 'la previsión es la del lugar nuevo');
   assert.doesNotMatch(await p4.textContent('#ahora'), /18 °C/, 'la del anterior, que llegó tarde, no la pisa');
 
+  // Auditoría (17-12-2026): búsqueda lenta que pisaba a la nueva, «Nubes por
+  // altura» que tras un fallo se descargaba sin fin, y sin cobertura un
+  // reintento por minuto que además cerraba la gráfica abierta.
+  {
+    const ctxA = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const pA = await ctxA.newPage();
+    pA.on('pageerror', (e) => errores.push(e.message));
+    let sinRed = false;
+    let previsiones = 0;
+    let altura = 0;
+    await pA.route('https://api.open-meteo.com/**', (r) => {
+      const u = r.request().url();
+      if (u.includes('geopotential')) {
+        altura++;
+        return r.abort();
+      }
+      if (!u.includes('models=')) previsiones++;
+      if (sinRed) return r.abort();
+      return r.fulfill({ json: meteo() });
+    });
+    await pA.route('https://geocoding-api.open-meteo.com/**', async (r) => {
+      const q = new URL(r.request().url()).searchParams.get('name');
+      if (q === 'Lento') await new Promise((ok) => setTimeout(ok, 1500));
+      return r.fulfill({ json: { results: [{ name: q, admin1: 'X', country: 'España', latitude: 40.3, longitude: -3.7 }] } });
+    });
+    await pA.route('https://servais.enaire.es/**', (r) => r.fulfill({ json: { features: [] } }));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await pA.route(r, (x) => x.fulfill({ json: [] }));
+    await pA.clock.install();
+    await pA.goto(url);
+    await pA.getByText('¿Dónde vas a volar?').waitFor();
+    await pA.getByRole('button', { name: 'Buscar lugar' }).click();
+    await pA.fill('#txt-buscar', 'Lento');
+    await pA.press('#txt-buscar', 'Enter');
+    await pA.waitForTimeout(100);
+    await pA.fill('#txt-buscar', 'Rapido');
+    await pA.press('#txt-buscar', 'Enter');
+    await pA.locator('#resultados').filter({ hasText: 'Rapido' }).waitFor();
+    await pA.waitForTimeout(2000);
+    assert.match(await pA.textContent('#resultados'), /Rapido/, 'la búsqueda lenta no pisa a la nueva');
+    await pA.locator('[data-res="0"]').click();
+    await pA.locator('#ahora .cartel').waitFor();
+    await pA.locator('details.mas-altura summary').click();
+    await pA.locator('details.mas-altura').filter({ hasText: 'No se pudieron descargar' }).waitFor();
+    await pA.waitForTimeout(1500);
+    assert.equal(altura, 1, `nubes por altura: ${altura} peticiones tras un fallo`);
+    await pA.locator('details.mas-grafica summary').click();
+    sinRed = true;
+    const antes = previsiones;
+    await pA.clock.runFor(41 * 60000);
+    await pA.waitForTimeout(500);
+    assert.ok(previsiones - antes <= 3, `sin cobertura, ${previsiones - antes} descargas en 10 min`);
+    assert.equal(await pA.locator('details.mas-grafica[open]').count(), 1, 'la gráfica abierta sigue abierta');
+    await ctxA.close();
+  }
+
   // Previsión caducada (sin cobertura y con lo guardado de hace días): no se
   // enseña una hora vieja como si fuera «ahora».
   const ctx5 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
@@ -1179,6 +1234,9 @@ try {
     localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: 'Madrid', lat: 40.3, lon: -3.73 }));
     // Con los 24 satélites de prueba se ven unos 7: el aviso usa estos ajustes, no los de fábrica.
     localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ minSats: 4 }));
+    // Como si se hubiera activado en este móvil: el navegador lo tiene registrado
+    // (Chromium sin instalar la app no deja registrarlo de verdad).
+    if (window.PeriodicSyncManager) PeriodicSyncManager.prototype.getTags = async () => ['aviso-ventana'];
   });
   const p6 = await ctx6.newPage();
   p6.on('pageerror', (e) => errores.push(e.message));
@@ -1210,6 +1268,26 @@ try {
   assert.ok(notif, 'el instalador no ha avisado');
   assert.equal(notif.titulo, 'Mañana se puede volar en Getafe');
   assert.match(notif.cuerpo, /^Getafe: \d\d:00–\d\d:00 \(\d+ h\)$/);
+  // Activado en otro móvil (una copia importada): aquí no está registrado, así
+  // que se apaga y se dice, en vez de enseñarlo activo sin que avise nunca.
+  {
+    const ctx7 = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx7.grantPermissions(['notifications'], { origin: url.replace(/\/$/, '') });
+    await ctx7.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await ctx7.route(r, (x) => x.fulfill({ json: [] }));
+    await ctx7.route('https://servais.enaire.es/**', (x) => x.fulfill({ json: { features: [] } }));
+    await ctx7.addInitScript(() => {
+      localStorage.setItem('drone-forecast:aviso', 'true');
+      if (window.PeriodicSyncManager) PeriodicSyncManager.prototype.getTags = async () => [];
+    });
+    const p7 = await ctx7.newPage();
+    p7.on('pageerror', (e) => errores.push(e.message));
+    await p7.goto(url);
+    await p7.waitForFunction(() => localStorage.getItem('drone-forecast:aviso') === 'false', null, { timeout: 15000 });
+    assert.match(await p7.textContent('#estado-aviso'), /no lo tiene registrado[^]*Vuelve a activarlo/);
+    assert.equal(await p7.locator('#aj-aviso').isChecked(), false);
+    await ctx7.close();
+  }
   // Próxima ventana: dice el día y las horas, y tocarla lleva a ese día.
   const proxima = p6.locator('#ahora .ventana-hoy button');
   assert.match(await proxima.textContent(), /^(Hoy|Mañana) · \d\d:00–\d\d:00 ›$/);

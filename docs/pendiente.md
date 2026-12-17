@@ -78,3 +78,7 @@ bloqueada (con el motivo, y se pasa a la siguiente).
 - [ ] **Paneles con seguidor de un eje**: en las plantas con seguidores, la
   inclinación cambia a lo largo del día. Añadir «Seguidor (este-oeste)» a
   «Hacia dónde miran» y calcular la irradiancia con el panel siguiendo al sol.
+- [ ] **Zonas de ENAIRE abiertas al repintar**: la tarjeta de una zona que
+  has abierto se cierra cada vez que la pantalla se repinta (cambio de hora,
+  llega el Kp...). La gráfica del viento ya lo recuerda (0.46.1); falta lo
+  mismo para cada zona, por su nombre.

@@ -5,7 +5,7 @@
 import { eventosSol, posicionSol } from './astro.js';
 import { DRONES, SUCESORES, dronPorId, idDron } from './drones.js';
 import { kpEn } from './kp.js';
-import { techoNubes } from './meteo.js';
+import { techoNubes, zonaValida } from './meteo.js';
 import { misionActiva } from './misiones.js';
 import { antiguedadDias, contarVisibles } from './satelites.js';
 import { irradianciaPanel } from './irradiancia.js';
@@ -47,6 +47,9 @@ export function normalizarAjustes(a = {}) {
   r.personalizado.maxViento = acotar(r.personalizado.maxViento, 2, 30, 10);
   r.personalizado.tempMin = acotar(r.personalizado.tempMin, -40, 20, -10);
   r.personalizado.tempMax = acotar(r.personalizado.tempMax, 10, 60, 40);
+  // Un rango al revés (mínima 20, máxima 10) pondría todas las horas en rojo.
+  if (r.personalizado.tempMin >= r.personalizado.tempMax)
+    [r.personalizado.tempMin, r.personalizado.tempMax] = [r.personalizado.tempMax, r.personalizado.tempMin];
   if (!['recreativo', 'profesional'].includes(r.modo)) r.modo = 'recreativo';
   // Categoría abierta: 120 m como mucho. En profesional se deja hasta 180.
   r.altitud = Math.min(r.altitud, r.modo === 'profesional' ? 180 : 120);
@@ -65,7 +68,9 @@ const formatosDia = new Map();
 function claveDia(ms, zona) {
   let f = formatosDia.get(zona);
   if (!f) {
-    f = new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' });
+    // Una zona que Intl no conoce, en UTC: mejor eso que quedarse sin previsión.
+    const tz = zonaValida(zona) ? zona : 'UTC';
+    f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
     formatosDia.set(zona, f);
   }
   return f.format(new Date(ms));

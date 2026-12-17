@@ -176,7 +176,13 @@ export function enlacesDe(html) {
   for (const [, url, texto] of html.matchAll(/<a\b[^>]*\bhref\s*=\s*["'](https:\/\/[^"'\s<>]+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
     if (vistos.has(url)) continue;
     vistos.add(url);
-    salida.push({ url, texto: textoPlano(texto).join(' ') || new URL(url).hostname });
+    let host;
+    try {
+      host = new URL(url).hostname;
+    } catch {
+      continue; // Un enlace que no se puede leer no tumba la capa entera.
+    }
+    salida.push({ url, texto: textoPlano(texto).join(' ') || host });
   }
   return salida;
 }

@@ -31,6 +31,9 @@ import { mensajeUbicacion, pedirUbicacion } from './ubicacion.js';
 
 const $ = (s) => document.querySelector(s);
 const REFRESCO = 30 * 60000;
+// Tras una descarga fallida (sin cobertura), no se reintenta cada minuto:
+// cada intento repinta la pantalla y gasta batería y datos.
+const REINTENTO = 5 * 60000;
 
 // Para que el estado no dependa solo del color (daltonismo, pleno sol).
 const SIMBOLO = { ok: '✓', precaucion: '!', no: '✕', 'sin-dato': '–' };
@@ -150,6 +153,7 @@ async function descargar() {
   // Cada descarga lleva su número: si mientras tanto se pide otra (otro lugar,
   // recargar), la vieja no pisa a la nueva al llegar tarde.
   const n = ++estado.pedido;
+  estado.intento = Date.now();
   estado.cargando = true;
   estado.error = '';
   pintar();
@@ -182,6 +186,8 @@ function ponerLugar(lugar) {
   estado.vecesLugar++;
   estado.lugar = { nombre: lugar.nombre, zona: lugar.zona ?? '', lat: lugar.lat, lon: lugar.lon };
   almacen.guardarLugar(estado.lugar);
+  // La previsión guardada era del lugar anterior: que no lo diga del nuevo.
+  estado.desdeCache = false;
   estado.meteo = null;
   estado.dia = null;
   estado.abierta = null;
@@ -274,6 +280,7 @@ const ICONO_FACTOR = {
   satelites: 'satelite',
   consenso: 'modelos',
   turbulencia: 'turbulencia',
+  'turbulencia-insp': 'turbulencia',
   tormenta: 'tormenta',
   hielo: 'hielo',
 };
@@ -603,6 +610,8 @@ function svgNubes(dia, p) {
 // altura de vuelo marcada. La escala de alturas es de raíz cuadrada: lo de
 // abajo, que es lo que afecta al dron, se ve más grande.
 const nubesAltura = { clave: '', horas: null, estado: 'nada', abierta: false };
+// La gráfica del viento abierta sigue abierta al repintar (cada hora, al llegar ENAIRE...).
+let graficaAbierta = false;
 const H_MAX = 9000;
 
 function svgAltura(horas, p) {
@@ -735,7 +744,7 @@ function pintarHoras(p) {
     <p class="nota pista-horas">Toca una hora para ver el detalle. En gris, las horas sin luz${dia.ventana ? '; con raya a la izquierda, la mejor ventana' : ''}.</p>
     ${bloqueAltura(horas, p, abierta)}
     ${svgNubes(dia, p) ? `<details class="mas-nubes" open><summary>Nubes del día: bajas, medias y altas</summary>${svgNubes(dia, p)}</details>` : ''}
-    <details class="mas-grafica"><summary>Gráfica del viento del día</summary>${svgGrafica(dia, p)}</details>`;
+    <details class="mas-grafica"${graficaAbierta ? ' open' : ''}><summary>Gráfica del viento del día</summary>${svgGrafica(dia, p)}</details>`;
 }
 
 // Pasar de día con las flechas o deslizando el dedo. La animación dice hacia
@@ -1549,6 +1558,7 @@ function pintarDibujo() {
 }
 
 async function buscarTrabajo() {
+  const n = ++turnoBusquedaTrabajo;
   const t = $('#trab-buscar').value.trim();
   const caja = $('#trab-resultados');
   const coords = t.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
@@ -1559,11 +1569,14 @@ async function buscarTrabajo() {
   if (t.length < 2) return;
   caja.innerHTML = '<li class="nota">Buscando…</li>';
   try {
-    estado.resultadosTrabajo = await buscarLugar(t);
+    const r = await buscarLugar(t);
+    if (n !== turnoBusquedaTrabajo) return;
+    estado.resultadosTrabajo = r;
     caja.innerHTML = estado.resultadosTrabajo.length
       ? estado.resultadosTrabajo.map((r, i) => `<li><button type="button" data-trab-res="${i}">${esc(r.nombre)} <span class="nota">${esc(r.zona)}</span></button></li>`).join('')
       : '<li class="nota">Nada con ese nombre.</li>';
   } catch (e) {
+    if (n !== turnoBusquedaTrabajo) return;
     caja.innerHTML = `<li class="nota">No se pudo buscar (${esc(e.message)}).</li>`;
   }
 }
@@ -1927,7 +1940,13 @@ async function sincronizarAviso(olvidar = []) {
   await almacen.guardarConfigAviso({ ultimo: antes.ultimo ?? '', vistos, activo: almacen.aviso(), ajustes: estado.ajustes, favoritos: estado.favoritos, planes: planesValidos(almacen.planes()) });
 }
 
+// Un mensaje de error del aviso se queda hasta que se vuelve a tocar el
+// interruptor: un repintado cualquiera no lo borra.
+let textoAviso = null;
+
 function pintarAvisoVentana(texto) {
+  if (texto !== undefined) textoAviso = texto;
+  texto = textoAviso ?? undefined;
   $('#avisos').hidden = !CON_AVISO;
   if (!CON_AVISO) return;
   const activo = almacen.aviso();
@@ -1943,6 +1962,7 @@ function pintarAvisoVentana(texto) {
 }
 
 async function activarAviso(si) {
+  textoAviso = null;
   const reg = await navigator.serviceWorker.getRegistration();
   if (si) {
     const permiso = await Notification.requestPermission();
@@ -1964,6 +1984,18 @@ async function activarAviso(si) {
   almacen.guardarAviso(si);
   await sincronizarAviso();
   pintarAvisoVentana();
+}
+
+// «Aviso activo» guardado no basta: en un móvil nuevo (al importar una copia)
+// o si se quitó el permiso, el navegador no lo tiene registrado y nunca
+// avisaría. Entonces se apaga y se dice.
+async function comprobarAviso() {
+  if (!CON_AVISO || !almacen.aviso()) return;
+  const reg = await navigator.serviceWorker.ready;
+  const etiquetas = await reg.periodicSync?.getTags?.().catch(() => null);
+  if (Notification.permission === 'granted' && (!etiquetas || etiquetas.includes(ETIQUETA))) return;
+  almacen.guardarAviso(false);
+  pintarAvisoVentana('El aviso estaba activado, pero este móvil no lo tiene registrado (pasa al importar una copia o si se quita el permiso). Vuelve a activarlo.');
 }
 
 async function probarAviso() {
@@ -2061,7 +2093,12 @@ function pintarFavoritos() {
 
 let resultados = [];
 
+// Cada búsqueda lleva su número: una lenta que llega tarde no pisa a la nueva.
+let turnoBusqueda = 0;
+let turnoBusquedaTrabajo = 0;
+
 async function buscar(texto) {
+  const n = ++turnoBusqueda;
   const t = texto.trim();
   const coords = t.match(/^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/);
   if (coords) {
@@ -2076,9 +2113,12 @@ async function buscar(texto) {
   if (t.length < 2) return;
   $('#resultados').innerHTML = '<li class="nota">Buscando…</li>';
   try {
-    resultados = await buscarLugar(t);
+    const r = await buscarLugar(t);
+    if (n !== turnoBusqueda) return;
+    resultados = r;
     pintarResultados();
   } catch (e) {
+    if (n !== turnoBusqueda) return;
     $('#resultados').innerHTML = `<li class="nota">No se pudo buscar (${esc(e.message)}).</li>`;
   }
 }
@@ -2500,9 +2540,13 @@ function enlazar() {
   document.addEventListener(
     'toggle',
     (e) => {
+      if (e.target.matches?.('details.mas-grafica')) graficaAbierta = e.target.open;
       if (!e.target.matches?.('details.mas-altura')) return;
+      // Un <details> que se pinta ya abierto también lanza «toggle»: solo se
+      // descarga al abrirlo de verdad (si no, tras un fallo se repetía sin fin).
+      const antes = nubesAltura.abierta;
       nubesAltura.abierta = e.target.open;
-      if (e.target.open) cargarAltura();
+      if (e.target.open && !antes) cargarAltura();
     },
     true,
   );
@@ -2527,7 +2571,7 @@ function enlazar() {
     buscar($('#txt-buscar').value);
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && Date.now() - estado.descargado > REFRESCO) descargar();
+    if (document.visibilityState === 'visible' && tocaDescargar()) descargar();
   });
   // Cada hora en punto cambia «ahora»: se repinta sin descargar.
   setInterval(tic, 60000);
@@ -2537,13 +2581,18 @@ function enlazar() {
 // mirando) y, con la app a la vista, refrescar lo que tenga más de 30 min.
 let horaPintada = horaEnCurso();
 
+// La previsión tiene más de 30 min y el último intento fue hace más de 5.
+function tocaDescargar() {
+  return Boolean(estado.lugar) && !estado.cargando && Date.now() - (estado.descargado ?? 0) > REFRESCO && Date.now() - (estado.intento ?? 0) > REINTENTO;
+}
+
 function tic() {
   if (horaEnCurso() !== horaPintada) {
     horaPintada = horaEnCurso();
     pintar();
   }
   if (document.visibilityState !== 'visible') return;
-  if (estado.lugar && !estado.cargando && Date.now() - estado.descargado > REFRESCO) descargar();
+  if (tocaDescargar()) descargar();
   if (Date.now() - (estado.kpDescargado ?? 0) > 3 * 3600000) {
     estado.kpDescargado = Date.now();
     cargarKp().then((kp) => {
@@ -2604,6 +2653,7 @@ async function arrancar() {
   if ('serviceWorker' in navigator)
     navigator.serviceWorker
       .register(CON_AVISO ? 'sw-modulo.js' : 'sw.js', CON_AVISO ? { type: 'module' } : undefined)
+      .then(() => comprobarAviso())
       .then(() => sincronizarAviso())
       .catch((e) => {
         estado.fallo = `Instalador: ${e?.message ?? e}`;

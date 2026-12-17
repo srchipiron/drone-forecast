@@ -33,6 +33,45 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   jornadas; elige los mejores días; trazas y varios puntos (KML, KMZ de DJI
   Pilot, GPX) y trabajos que no se solapan.
 
+## 0.46.1 · 17-12-2026
+
+Revisión a fondo de la app. Lo que se ha arreglado:
+
+- **La lluvia y las rachas, en su hora.** Open-Meteo da la lluvia, su
+  probabilidad, las rachas y la radiación como resumen de la hora anterior
+  (el dato de las 16:00 es lo que pasa de 15 a 16), y la app los ponía en la
+  hora siguiente. Una hora con chubasco o con rachas fuertes podía salir en
+  verde, dentro de la mejor ventana. Ahora cada dato cae en su hora. En
+  termografía FV, la ventana de la tarde ya no se alarga una hora de más.
+- **Rachas de otro modelo**: si la previsión principal no trae rachas y otro
+  modelo las ve por encima del límite de tu dron, la hora sale en ámbar (antes
+  seguía en verde).
+- **Sin cobertura**, la app ya no reintenta la descarga cada minuto: lo hace
+  cada 5. Antes gastaba batería y datos y cerraba la gráfica del viento cada
+  vez. La gráfica abierta sigue abierta al repintar.
+- **«Nubes por altura»**: si fallaba la descarga, la repetía sin parar
+  (cientos de peticiones en segundos). Ahora lo intenta una vez y, si quieres
+  otra, la cierras y la vuelves a abrir.
+- **Buscar un sitio**: una búsqueda lenta ya no sustituye a la que has hecho
+  después.
+- **Aviso de ventana tras importar una copia**: en un móvil nuevo salía
+  «Activo» pero nunca avisaba, porque el navegador no lo tenía registrado.
+  Ahora se apaga y te pide que lo vuelvas a activar. Los mensajes de error del
+  aviso tampoco desaparecen al repintar.
+- **Copias de seguridad más seguras**: un plan con un identificador o una
+  zona horaria raros se descarta (podía meter líneas en el `.ics` o dejar la
+  app sin previsión). Una zona horaria desconocida en la previsión ya no la
+  tumba.
+- Detalles:
+  - Un enlace raro en un aviso de ENAIRE ya no deja la capa como
+    «incompleta».
+  - Un dron personalizado con la temperatura mínima por encima de la máxima
+    se corrige solo.
+  - En inspección, «Turbulencia junto a estructuras» ya no pisa a la
+    turbulencia general.
+  - Al cambiar de lugar, el aviso de «previsión guardada» ya no habla del
+    anterior.
+
 ## 0.46.0 · 17-12-2026
 
 - **Termografía fotovoltaica: la irradiancia, en el plano de los paneles.**

@@ -69,3 +69,12 @@ bloqueada (con el motivo, y se pasa a la siguiente).
   plan (sus horas, no la hora de ahora), con las zonas de ENAIRE del punto.
 - [x] **Mejor día para un plan** (0.29.0): al planificar, sugerir los huecos verdes
   de la semana que cubren las horas pedidas (por ejemplo, «2 h seguidas»).
+
+### Propuestas (17-12-2026; Javi puede reordenarlas o tacharlas)
+
+- [x] **Irradiancia en el plano de los paneles** (0.46.0): la termografía FV
+  mira los 600 W/m² sobre el módulo (IEC TS 62446-3), con la inclinación y
+  la orientación de la planta, no en horizontal.
+- [ ] **Paneles con seguidor de un eje**: en las plantas con seguidores, la
+  inclinación cambia a lo largo del día. Añadir «Seguidor (este-oeste)» a
+  «Hacia dónde miran» y calcular la irradiancia con el panel siguiendo al sol.

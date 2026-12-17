@@ -18,6 +18,10 @@ export const VARIABLES = [
   'wind_direction_120m',
   'wind_gusts_10m',
   'shortwave_radiation',
+  // Directa y difusa por separado: con ellas se calcula la irradiancia en el
+  // plano de los paneles (termografía FV, irradiancia.js).
+  'direct_radiation',
+  'diffuse_radiation',
   // Para el riesgo de tormenta aunque el modelo no la pinte: energía
   // disponible para la convección y estabilidad del aire.
   'cape',
@@ -90,6 +94,8 @@ export function leerPrevision(json) {
     dir10: num(col('wind_direction_10m')[k]),
     dir120: num(col('wind_direction_120m')[k]),
     radiacion: num(col('shortwave_radiation')[k]),
+    radDirecta: num(col('direct_radiation')[k]),
+    radDifusa: num(col('diffuse_radiation')[k]),
     cape: num(col('cape')[k]),
     li: num(col('lifted_index')[k]),
     nubesBajas: num(col('cloud_cover_low')[k]),

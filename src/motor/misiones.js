@@ -5,6 +5,7 @@
 // fotovoltaica): son orientativos y se pueden discutir con el cliente.
 
 import { escalonMax, escalonMin, factor } from './factores.js';
+import { describirPanel } from './irradiancia.js';
 import { fmtViento } from './unidades.js';
 
 const KMH = 3.6;
@@ -38,13 +39,20 @@ function fotogrametria(h) {
 }
 
 function termografiaFV(h, ctx) {
+  // La norma pide los 600 W/m² en el plano del módulo. Si falta la directa o
+  // la difusa, se usa la horizontal y se dice.
+  const enPanel = Number.isFinite(h.radiacionPanel);
+  const irr = enPanel ? h.radiacionPanel : h.radiacion;
+  const donde = enPanel
+    ? `en los paneles (${describirPanel(ctx.ajustes.panelInclinacion, ctx.ajustes.panelOrientacion)})`
+    : 'en horizontal (sin dato para calcularla en los paneles)';
   return [
     factor(
       'irradiancia',
       'Irradiancia',
-      escalonMin(h.radiacion, 600, 500),
-      Number.isFinite(h.radiacion) ? `${Math.round(h.radiacion)} W/m²` : '—',
-      'Hace falta ≥ 600 W/m² para ver defectos en los módulos',
+      escalonMin(irr, 600, 500),
+      Number.isFinite(irr) ? `${Math.round(irr)} W/m²` : '—',
+      `Hace falta ≥ 600 W/m² para ver defectos en los módulos. Medida ${donde}`,
     ),
     factor(
       'nubes-fv',

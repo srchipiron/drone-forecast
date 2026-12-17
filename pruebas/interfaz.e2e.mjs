@@ -264,12 +264,29 @@ try {
   assert.match(informe, /Irradiancia/);
   assert.equal(await page.locator('#informe').isVisible(), false, 'en pantalla no se ve');
   await page.locator('#ahora .condicion').filter({ hasText: 'Irradiancia' }).waitFor({ state: 'attached' });
+  // Los paneles de la planta: solo con termografía FV, se guardan y cambian la irradiancia.
+  assert.equal(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'inclinación visible en termografía FV');
+  assert.equal(await page.inputValue('#aj-panel-inclinacion'), '30');
+  assert.equal(await page.inputValue('#aj-panel-orientacion'), '180');
+  // Ajustes está en otra pestaña: se cambia el valor y se lanza el «change», como en el móvil.
+  await page.evaluate(() => {
+    for (const [sel, v] of [['#aj-panel-inclinacion', '25'], ['#aj-panel-orientacion', '225']]) {
+      const el = document.querySelector(sel);
+      el.value = v;
+      el.dispatchEvent(new Event('change'));
+    }
+  });
+  await page.locator('#ahora .condicion').filter({ hasText: 'Irradiancia' }).waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:ajustes')).panelOrientacion), 225);
   await page.locator('[data-check="0"]').check();
   await page.reload();
   assert.ok(await page.locator('[data-check="0"]').isChecked(), 'la checklist se guarda');
   assert.equal(await page.inputValue('#sel-mision'), 'termografia_fv', 'los ajustes se guardan');
+  assert.equal(await page.inputValue('#aj-panel-inclinacion'), '25', 'la inclinación de los paneles se guarda');
+  assert.equal(await page.inputValue('#aj-panel-orientacion'), '225');
   await page.getByRole('radio', { name: 'Recreativo' }).click();
   assert.ok(await page.locator('#checklist').isHidden());
+  assert.notEqual(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'fuera de termografía FV no sale');
 
   // Tocar una fila (cualquier celda, no solo la hora) la abre con su perfil de viento y sus factores.
   await page.locator('#horas tr.hora').first().locator('td').nth(2).click();

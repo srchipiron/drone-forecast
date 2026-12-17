@@ -111,6 +111,18 @@
           <label id="campo-interior">Temperatura interior (termografía)
             <input id="aj-interior" type="number" min="5" max="35" inputmode="numeric">
           </label>
+          <label id="campo-panel-inclinacion">Inclinación de los paneles (°, 0 = planos)
+            <input id="aj-panel-inclinacion" type="number" min="0" max="90" inputmode="numeric">
+          </label>
+          <label id="campo-panel-orientacion">Hacia dónde miran los paneles
+            <select id="aj-panel-orientacion">
+              <option value="180">Sur</option>
+              <option value="135">Sudeste</option>
+              <option value="225">Suroeste</option>
+              <option value="90">Este</option>
+              <option value="270">Oeste</option>
+            </select>
+          </label>
         </div>
         <fieldset id="mis-drones">
           <legend>Mis drones</legend>

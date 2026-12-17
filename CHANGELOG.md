@@ -33,6 +33,21 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   jornadas; elige los mejores días; trazas y varios puntos (KML, KMZ de DJI
   Pilot, GPX) y trabajos que no se solapan.
 
+## 0.46.0 · 17-12-2026
+
+- **Termografía fotovoltaica: la irradiancia, en el plano de los paneles.**
+  La norma (IEC TS 62446-3) pide los 600 W/m² sobre el módulo, y la app los
+  medía en horizontal. En invierno, unos paneles inclinados al sur reciben
+  bastante más que el suelo: con el sol de diciembre en Madrid, 480 W/m² en
+  horizontal son más de 700 en un panel a 30°. Antes esas horas salían en
+  rojo y ahora salen en verde. Al revés, si los paneles miran al este, por
+  la tarde reciben menos.
+- En **Ajustes**, con la misión «Termografía fotovoltaica», pones la
+  **inclinación** de los paneles y **hacia dónde miran**. Por defecto, 30° y
+  al sur, lo más habitual. El factor «Irradiancia» dice con qué paneles se ha
+  calculado. Si falta algún dato para calcularla en los paneles, usa la
+  horizontal de siempre y lo avisa.
+
 ## 0.45.0 · 25-11-2026
 
 Preparando la app para abrirla a más gente:

@@ -877,6 +877,10 @@ function pintarPerfil() {
   $('#aj-noche').checked = a.permitirNoche;
   ponerValor('#aj-interior', a.tempInterior);
   $('#campo-interior').hidden = a.mision !== 'termografia_edificios';
+  ponerValor('#aj-panel-inclinacion', a.panelInclinacion);
+  ponerValor('#aj-panel-orientacion', a.panelOrientacion);
+  $('#campo-panel-inclinacion').hidden = a.mision !== 'termografia_fv';
+  $('#campo-panel-orientacion').hidden = a.mision !== 'termografia_fv';
   $('#dron-personalizado').hidden = a.dron !== 'personalizado';
   ponerValor('#pz-viento', a.personalizado.maxViento);
   ponerValor('#pz-tmin', a.personalizado.tempMin);
@@ -2357,6 +2361,9 @@ function enlazar() {
   numero('#aj-sats', 'minSats');
   numero('#aj-kp', 'maxKp');
   numero('#aj-interior', 'tempInterior');
+  numero('#aj-panel-inclinacion', 'panelInclinacion');
+  numero('#aj-panel-orientacion', 'panelOrientacion');
+
   $('#aj-noche').addEventListener('change', (e) => cambiarAjustes({ permitirNoche: e.target.checked }));
   $('#mi-dron-nuevo').addEventListener('change', (e) => {
     const id = e.target.value;

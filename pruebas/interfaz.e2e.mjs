@@ -181,7 +181,8 @@ try {
   assert.equal(await page.locator('#zonas > .lista-zonas > .zona').count(), 5);
   assert.equal(await page.locator('#zonas .zonas-otras .zona').count(), 1, 'la TMA empieza a 305 m: aparte');
   const zonasTexto = await page.textContent('#zonas');
-  assert.match(zonasTexto, /MADRID\/Getafe<script>/, 'el nombre escapado, tal cual');
+  assert.match(zonasTexto, /MADRID\/Getafe/, 'el nombre, en texto');
+  assert.doesNotMatch(zonasTexto, /<script>/, 'sin la etiqueta que traía');
   assert.equal(await page.locator('#zonas script').count(), 0);
   assert.doesNotMatch(zonasTexto, /<elem>|<font|<p>|&lt;/, 'el HTML de ENAIRE no se ve');
   assert.match(zonasTexto, /Desde 60 m hasta 305 m sobre el suelo/);
@@ -493,7 +494,7 @@ try {
   assert.match(diag, /Lugar: Getafe/);
   assert.match(diag, /Órbitas: 24 \(despliegue\)/);
   assert.match(diag, /Ahora \d\d:\d\d → /);
-  assert.match(diag, /ENAIRE: dentro · 6 zonas \(MADRID\/Getafe<script>, ATZ MADRID\/GETAFE, /);
+  assert.match(diag, /ENAIRE: dentro · 6 zonas \(MADRID\/Getafe, ATZ MADRID\/GETAFE, /);
   assert.match(diag, /Aviso de ventana: apagado/);
   await page.locator('#estado-diagnostico').filter({ hasText: /Copiado|Copiar/ }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), diag, 'el portapapeles tiene el informe');
@@ -1006,7 +1007,7 @@ try {
   const enPunto = await page.locator('#punto-zonas li').allTextContents();
   assert.equal(enPunto.length, 6, enPunto.join(' | '));
   assert.ok(enaireUrls.some((u) => u.includes('esriGeometryPoint') && u.includes('geometry=-3.732900%2C40.305700')), 'consulta del punto tocado');
-  assert.ok(enPunto.some((t) => t.startsWith('MADRID/Getafe<script>') && t.includes('te afecta a 120 m')), 'el HTML de fuera sale como texto');
+  assert.ok(enPunto.some((t) => t.startsWith('MADRID/Getafe ') && t.includes('te afecta a 120 m')), 'el HTML de fuera sale como texto');
   assert.match(enPunto.at(-1), /^TMA MADRID .*no te afecta a 120 m$/, 'lo que no te afecta, al final');
   assert.equal(await page.evaluate(() => window.__xss), undefined);
   const pedidasAntes = formasPedidas.length;

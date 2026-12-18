@@ -33,6 +33,13 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   jornadas; elige los mejores días; trazas y varios puntos (KML, KMZ de DJI
   Pilot, GPX) y trabajos que no se solapan.
 
+## 0.46.2 · 18-12-2026
+
+- **Lo que abres se queda abierto.** Una zona de ENAIRE desplegada, «Zonas
+  que no te afectan», «Nubes del día» o la gráfica del viento ya no se
+  vuelven a plegar al tocar una hora de la tabla, al cambiar la hora o al
+  llegar datos nuevos.
+
 ## 0.46.1 · 17-12-2026
 
 Revisión a fondo de la app. Lo que se ha arreglado:

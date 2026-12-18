@@ -420,7 +420,7 @@ function zonaHtml(z, altitud, vistos = new Set()) {
   // Plegada: a la vista, qué pide, cómo se llama y de qué altura a qué altura;
   // al tocarla, lo que dice ENAIRE y a quién llamar.
   const destacado = z.aplica !== 'no' && z.destacado && !vistos.has(z.destacado) && vistos.add(z.destacado) ? `<p class="zona-destacado">${esc(z.destacado)}</p>` : '';
-  return `<li class="zona ${clase}"><details>
+  return `<li class="zona ${clase}"><details${plegable(`zona:${z.capa ?? ''}:${z.id ?? ''}:${z.nombre}`)}>
     <summary><span class="zona-cabecera"><span class="chip ${clase}">${esc(chip)}</span> <strong>${esc(z.nombre)}</strong></span>
     <span class="zona-datos">${esc(datos.join(' · '))}</span></summary>
     ${destacado}
@@ -471,7 +471,7 @@ function pintarZonas(p) {
   el.innerHTML = `<h2 id="titulo-zonas">Zonas UAS · ENAIRE</h2>
     <div class="zonas-resumen ${r.clase}">${icono('zona')}<div><p class="zonas-titulo">${esc(r.titulo)}</p>${r.sub ? `<p class="nota">${r.sub.includes('<a ') ? r.sub : esc(r.sub)}</p>` : ''}</div></div>
     ${afectan.length ? `<ul class="lista-zonas">${afectan.map((z) => zonaHtml(z, alt, vistos)).join('')}</ul>` : ''}
-    ${otras.length ? `<details class="zonas-otras"><summary>${otras.length === 1 ? 'Una zona no te afecta' : `${otras.length} zonas no te afectan`} a ${alt} m</summary><ul class="lista-zonas">${otras.map((z) => zonaHtml(z, alt)).join('')}</ul></details>` : ''}
+    ${otras.length ? `<details class="zonas-otras"${plegable('zonas-otras')}><summary>${otras.length === 1 ? 'Una zona no te afecta' : `${otras.length} zonas no te afectan`} a ${alt} m</summary><ul class="lista-zonas">${otras.map((z) => zonaHtml(z, alt)).join('')}</ul></details>` : ''}
     ${zonas.length ? `<p class="nota">Las alturas y textos son de ENAIRE. Consulta también NOTAM y zonas temporales en el ${MAPA_ENAIRE}.</p>` : ''}`;
 }
 
@@ -610,8 +610,13 @@ function svgNubes(dia, p) {
 // altura de vuelo marcada. La escala de alturas es de raíz cuadrada: lo de
 // abajo, que es lo que afecta al dron, se ve más grande.
 const nubesAltura = { clave: '', horas: null, estado: 'nada', abierta: false };
-// La gráfica del viento abierta sigue abierta al repintar (cada hora, al llegar ENAIRE...).
-let graficaAbierta = false;
+// Lo que has abierto o cerrado sigue así al repintar (cada hora, al llegar
+// ENAIRE o el Kp...): cada <details> que lo recuerda lleva data-plegable con
+// su clave, y aquí se guarda cómo lo dejaste.
+const plegables = new Map();
+function plegable(clave, abiertoDeInicio = false) {
+  return ` data-plegable="${esc(clave)}"${(plegables.get(clave) ?? abiertoDeInicio) ? ' open' : ''}`;
+}
 const H_MAX = 9000;
 
 function svgAltura(horas, p) {
@@ -743,8 +748,8 @@ function pintarHoras(p) {
     </div>
     <p class="nota pista-horas">Toca una hora para ver el detalle. En gris, las horas sin luz${dia.ventana ? '; con raya a la izquierda, la mejor ventana' : ''}.</p>
     ${bloqueAltura(horas, p, abierta)}
-    ${svgNubes(dia, p) ? `<details class="mas-nubes" open><summary>Nubes del día: bajas, medias y altas</summary>${svgNubes(dia, p)}</details>` : ''}
-    <details class="mas-grafica"${graficaAbierta ? ' open' : ''}><summary>Gráfica del viento del día</summary>${svgGrafica(dia, p)}</details>`;
+    ${svgNubes(dia, p) ? `<details class="mas-nubes"${plegable('mas-nubes', true)}><summary>Nubes del día: bajas, medias y altas</summary>${svgNubes(dia, p)}</details>` : ''}
+    <details class="mas-grafica"${plegable('mas-grafica')}><summary>Gráfica del viento del día</summary>${svgGrafica(dia, p)}</details>`;
 }
 
 // Pasar de día con las flechas o deslizando el dedo. La animación dice hacia
@@ -2540,7 +2545,8 @@ function enlazar() {
   document.addEventListener(
     'toggle',
     (e) => {
-      if (e.target.matches?.('details.mas-grafica')) graficaAbierta = e.target.open;
+      const clave = e.target.dataset?.plegable;
+      if (clave) plegables.set(clave, e.target.open);
       if (!e.target.matches?.('details.mas-altura')) return;
       // Un <details> que se pinta ya abierto también lanza «toggle»: solo se
       // descarga al abrirlo de verdad (si no, tras un fallo se repetía sin fin).

@@ -193,7 +193,13 @@ try {
   assert.equal(await destacadoZona.isVisible(), false);
   await page.locator('#zonas .zona summary').first().click();
   assert.equal(await destacadoZona.isVisible(), true, 'al tocarla se ve lo que dice ENAIRE');
+  // Un repintado (tocar una hora de la tabla) no la vuelve a plegar.
+  await page.locator('#horas tr.hora').nth(1).locator('td').nth(2).click();
+  await page.locator('#horas .fila-detalle').waitFor();
+  assert.equal(await page.locator('#zonas .zona details[open]').count(), 1, 'la zona abierta sigue abierta al repintar');
+  await page.locator('#horas tr.hora').nth(1).locator('td').nth(2).click();
   await page.locator('#zonas .zona summary').first().click();
+  assert.equal(await page.locator('#zonas .zona details[open]').count(), 0);
   // Lo de más uso primero: los días y la tabla de horas, antes que las zonas.
   assert.ok(await page.evaluate(() => document.querySelector('#horas').compareDocumentPosition(document.querySelector('#zonas')) & Node.DOCUMENT_POSITION_FOLLOWING), 'las zonas, después de la tabla de horas');
   // En el cartel, lo que no está en verde primero; lo verde, plegado con su cuenta.

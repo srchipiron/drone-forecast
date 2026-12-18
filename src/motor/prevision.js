@@ -29,6 +29,8 @@ export const AJUSTES_INICIALES = {
   // común en España; el piloto pone los de su planta.
   panelInclinacion: 30,
   panelOrientacion: 180,
+  // Seguidor de un eje (gira de este a oeste): entonces no cuentan las dos de arriba.
+  panelSeguidor: false,
   // Los drones que tiene el piloto, para comparar el veredicto de ahora con cada uno.
   misDrones: [],
 };
@@ -44,6 +46,7 @@ export function normalizarAjustes(a = {}) {
   r.tempInterior = acotar(r.tempInterior, 5, 35, 20);
   r.panelInclinacion = Math.round(acotar(r.panelInclinacion, 0, 90, 30));
   r.panelOrientacion = Math.round(acotar(r.panelOrientacion, 0, 359, 180));
+  r.panelSeguidor = r.panelSeguidor === true;
   r.personalizado.maxViento = acotar(r.personalizado.maxViento, 2, 30, 10);
   r.personalizado.tempMin = acotar(r.personalizado.tempMin, -40, 20, -10);
   r.personalizado.tempMax = acotar(r.personalizado.tempMax, 10, 60, 40);
@@ -126,6 +129,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
         lon: lugar.lon,
         inclinacion: aj.panelInclinacion,
         orientacion: aj.panelOrientacion,
+        seguidor: aj.panelSeguidor,
       }),
       kp: kpEn(kp, base.ms),
       sats: sats.length ? contarVisibles(sats, base.ms, lugar.lat, lugar.lon, alturaKm) : null,

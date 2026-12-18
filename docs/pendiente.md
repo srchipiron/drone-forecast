@@ -75,7 +75,7 @@ bloqueada (con el motivo, y se pasa a la siguiente).
 - [x] **Irradiancia en el plano de los paneles** (0.46.0): la termografía FV
   mira los 600 W/m² sobre el módulo (IEC TS 62446-3), con la inclinación y
   la orientación de la planta, no en horizontal.
-- [ ] **Paneles con seguidor de un eje**: en las plantas con seguidores, la
+- [x] **Paneles con seguidor de un eje** (0.47.0): en las plantas con seguidores, la
   inclinación cambia a lo largo del día. Añadir «Seguidor (este-oeste)» a
   «Hacia dónde miran» y calcular la irradiancia con el panel siguiendo al sol.
 - [x] **Zonas de ENAIRE abiertas al repintar** (0.46.2): la tarjeta de una zona que

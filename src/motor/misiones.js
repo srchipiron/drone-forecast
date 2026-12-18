@@ -44,7 +44,7 @@ function termografiaFV(h, ctx) {
   const enPanel = Number.isFinite(h.radiacionPanel);
   const irr = enPanel ? h.radiacionPanel : h.radiacion;
   const donde = enPanel
-    ? `en los paneles (${describirPanel(ctx.ajustes.panelInclinacion, ctx.ajustes.panelOrientacion)})`
+    ? `en los paneles (${describirPanel(ctx.ajustes.panelInclinacion, ctx.ajustes.panelOrientacion, ctx.ajustes.panelSeguidor)})`
     : 'en horizontal (sin dato para calcularla en los paneles)';
   return [
     factor(

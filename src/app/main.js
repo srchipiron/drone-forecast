@@ -892,8 +892,9 @@ function pintarPerfil() {
   ponerValor('#aj-interior', a.tempInterior);
   $('#campo-interior').hidden = a.mision !== 'termografia_edificios';
   ponerValor('#aj-panel-inclinacion', a.panelInclinacion);
-  ponerValor('#aj-panel-orientacion', a.panelOrientacion);
-  $('#campo-panel-inclinacion').hidden = a.mision !== 'termografia_fv';
+  ponerValor('#aj-panel-orientacion', a.panelSeguidor ? 'seguidor' : a.panelOrientacion);
+  // Con seguidor, la inclinación la pone el sol: no se pregunta.
+  $('#campo-panel-inclinacion').hidden = a.mision !== 'termografia_fv' || a.panelSeguidor;
   $('#campo-panel-orientacion').hidden = a.mision !== 'termografia_fv';
   $('#dron-personalizado').hidden = a.dron !== 'personalizado';
   ponerValor('#pz-viento', a.personalizado.maxViento);
@@ -2407,7 +2408,9 @@ function enlazar() {
   numero('#aj-kp', 'maxKp');
   numero('#aj-interior', 'tempInterior');
   numero('#aj-panel-inclinacion', 'panelInclinacion');
-  numero('#aj-panel-orientacion', 'panelOrientacion');
+  $('#aj-panel-orientacion').addEventListener('change', (e) =>
+    cambiarAjustes(e.target.value === 'seguidor' ? { panelSeguidor: true } : { panelSeguidor: false, panelOrientacion: Number(e.target.value) }),
+  );
 
   $('#aj-noche').addEventListener('change', (e) => cambiarAjustes({ permitirNoche: e.target.checked }));
   $('#mi-dron-nuevo').addEventListener('change', (e) => {

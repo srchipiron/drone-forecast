@@ -290,6 +290,22 @@ try {
   assert.equal(await page.inputValue('#sel-mision'), 'termografia_fv', 'los ajustes se guardan');
   assert.equal(await page.inputValue('#aj-panel-inclinacion'), '25', 'la inclinación de los paneles se guarda');
   assert.equal(await page.inputValue('#aj-panel-orientacion'), '225');
+  // Seguidor: la inclinación la pone el sol, así que no se pregunta.
+  await page.evaluate(() => {
+    const el = document.querySelector('#aj-panel-orientacion');
+    el.value = 'seguidor';
+    el.dispatchEvent(new Event('change'));
+  });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:ajustes')).panelSeguidor), true);
+  assert.notEqual(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'con seguidor no se pide inclinación');
+  await page.reload();
+  assert.equal(await page.inputValue('#aj-panel-orientacion'), 'seguidor', 'el seguidor se guarda');
+  await page.evaluate(() => {
+    const el = document.querySelector('#aj-panel-orientacion');
+    el.value = '225';
+    el.dispatchEvent(new Event('change'));
+  });
+  assert.equal(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'sin seguidor vuelve la inclinación');
   await page.getByRole('radio', { name: 'Recreativo' }).click();
   assert.ok(await page.locator('#checklist').isHidden());
   assert.notEqual(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'fuera de termografía FV no sale');

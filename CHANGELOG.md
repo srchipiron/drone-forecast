@@ -33,6 +33,16 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   jornadas; elige los mejores días; trazas y varios puntos (KML, KMZ de DJI
   Pilot, GPX) y trabajos que no se solapan.
 
+## 0.47.0 · 18-12-2026
+
+- **Termografía fotovoltaica en plantas con seguidores.** En «Hacia dónde
+  miran los paneles» hay una opción nueva: **Seguidor (giran de este a
+  oeste)**. La irradiancia se calcula con el panel siguiendo al sol (hasta
+  60° de giro). Al amanecer y al atardecer, los seguidores se aplanan para
+  no hacerse sombra entre filas, y la app también lo tiene en cuenta:
+  esas horas no salen mejor de lo que son. Con seguidor no se pide la
+  inclinación.
+
 ## 0.46.2 · 18-12-2026
 
 - **Lo que abres se queda abierto.** Una zona de ENAIRE desplegada, «Zonas

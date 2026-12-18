@@ -29,11 +29,13 @@ const DNI_MAX = 1361;
  * @param {number} p.orientacion   azimut del panel en grados desde el norte (180 = sur)
  * @returns {number|null}  W/m² en el plano del panel, o null si falta algún dato
  */
-export function irradianciaPanel({ global, directa, difusa, ms, lat, lon, inclinacion, orientacion }) {
-  if (![global, directa, difusa, ms, lat, lon, inclinacion, orientacion].every(Number.isFinite)) return null;
+export function irradianciaPanel({ global, directa, difusa, ms, lat, lon, inclinacion, orientacion, seguidor = false }) {
+  if (![global, directa, difusa, ms, lat, lon].every(Number.isFinite)) return null;
+  if (!seguidor && ![inclinacion, orientacion].every(Number.isFinite)) return null;
   // `ms` es el inicio del tramo de una hora (meteo.js ya ha corrido el dato
   // de Open-Meteo, que es la media de la hora anterior): el sol, a media hora.
   const sol = posicionSol(ms + 1800000, lat, lon);
+  if (seguidor) ({ inclinacion, orientacion } = giroSeguidor(sol));
   const b = inclinacion * RAD;
   const difusaCielo = difusa * (1 + Math.cos(b)) / 2;
   const suelo = global * ALBEDO * (1 - Math.cos(b)) / 2;
@@ -45,8 +47,34 @@ export function irradianciaPanel({ global, directa, difusa, ms, lat, lon, inclin
   return Math.max(0, dni * Math.max(0, cosTheta) + difusaCielo + suelo);
 }
 
+// Seguidor de un eje horizontal norte-sur (el de las plantas grandes): gira
+// de este a oeste siguiendo al sol. Como pvlib.tracking.singleaxis (NREL,
+// Anderson y Mikofski 2020):
+// - giro máximo ±60°, el habitual en los seguidores comerciales;
+// - «backtracking»: con el sol bajo se aplana para que una fila no haga
+//   sombra a la siguiente. Se supone una ocupación del terreno (GCR) de 0,4,
+//   en lo alto de lo típico (0,3–0,45): más aplanado, así que menos
+//   irradiancia. Sin esto, al amanecer y al atardecer saldría más de la real.
+const GIRO_MAX = 60;
+const GCR = 0.4;
+
+/** Inclinación y orientación de un seguidor este-oeste con el sol dado. */
+export function giroSeguidor(sol) {
+  if (sol.elevacion <= 0) return { inclinacion: 0, orientacion: 90 }; // de noche, plano
+  const e = sol.elevacion * RAD;
+  const az = sol.azimut * RAD;
+  // Ángulo ideal: el que pone el panel de cara al sol en el plano este-oeste.
+  const ideal = Math.atan2(Math.cos(e) * Math.sin(az), Math.sin(e));
+  let giro = ideal;
+  const t = Math.abs(Math.cos(ideal)) / GCR;
+  if (t < 1) giro = ideal - Math.sign(ideal) * Math.acos(t);
+  giro = Math.max(-GIRO_MAX, Math.min(GIRO_MAX, giro / RAD));
+  return { inclinacion: Math.abs(giro), orientacion: giro >= 0 ? 90 : 270 };
+}
+
 /** «30°, sur» para el detalle del factor. */
-export function describirPanel(inclinacion, orientacion) {
+export function describirPanel(inclinacion, orientacion, seguidor = false) {
+  if (seguidor) return 'con seguidor este-oeste';
   const rumbos = ['norte', 'nordeste', 'este', 'sudeste', 'sur', 'suroeste', 'oeste', 'noroeste'];
   const rumbo = rumbos[Math.round((((orientacion % 360) + 360) % 360) / 45) % 8];
   return inclinacion === 0 ? 'en horizontal' : `a ${inclinacion}°, mirando al ${rumbo}`;

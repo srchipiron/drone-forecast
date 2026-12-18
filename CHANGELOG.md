@@ -33,6 +33,14 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   jornadas; elige los mejores días; trazas y varios puntos (KML, KMZ de DJI
   Pilot, GPX) y trabajos que no se solapan.
 
+## 0.47.1 · 18-12-2026
+
+- **Nombres de zonas de ENAIRE sin código raro.** Algunas zonas traen HTML
+  en el nombre. Por ejemplo, la del Hospital de Torrecárdenas (Almería) salía
+  como «Hospital de Torrecárdenas <br><b>Datos NO AIP.</b>…». Ahora el nombre
+  es solo «Hospital de Torrecárdenas», y lo demás («Datos NO AIP. Fuente de
+  la información: AESA.») va dentro de la zona, con lo que dice ENAIRE.
+
 ## 0.47.0 · 18-12-2026
 
 - **Termografía fotovoltaica en plantas con seguidores.** En «Hacia dónde

@@ -143,7 +143,10 @@ function decodificar(s) {
 /** El mensaje HTML de ENAIRE en párrafos de texto plano (sin una sola etiqueta). */
 export function textoPlano(html) {
   if (typeof html !== 'string' || !html.trim()) return [];
-  const conSaltos = html.replace(/<\s*br\s*\/?>/gi, '\n').replace(/<\s*\/?\s*(p|div|li|tr|h\d)\b[^>]*>/gi, '\n');
+  const conSaltos = html
+    // «<b>Datos NO AIP.</b>Fuente…»: la negrita cerrada pegada a una letra, con espacio.
+    .replace(/<\/\s*(b|strong)\s*>(?=\p{L})/giu, ' ')
+    .replace(/<\s*br\s*\/?>/gi, '\n').replace(/<\s*\/?\s*(p|div|li|tr|h\d)\b[^>]*>/gi, '\n');
   return decodificar(conSaltos.replace(/<[^>]*>/g, ''))
     .replace(/[<>]/g, '') // por si quedaba media etiqueta
     .split('\n')
@@ -220,10 +223,14 @@ export function leerZonas(json, capa) {
     const cls = clase(texto(a.extendedProperties));
     const id = texto(a.identifier);
     const html = texto(a.message);
+    const lineasNombre = textoPlano(texto(a.name));
     return {
       capa,
       id,
-      nombre: texto(a.name) || [cls, id].filter(Boolean).join(' ') || 'Zona sin nombre',
+      // A veces ENAIRE mete HTML en el nombre («Hospital de Torrecárdenas
+      // <br><b>Datos NO AIP.</b>Fuente…», Almería, 18-12-2026): el nombre es
+      // la primera línea en texto y el resto va con lo que dice la zona.
+      nombre: lineasNombre[0] || [cls, id].filter(Boolean).join(' ') || 'Zona sin nombre',
       clase: cls,
       restriccion: { codigo, ...(RESTRICCIONES[codigo] ?? { texto: codigo.toLowerCase() || 'sin dato', nivel: 1 }) },
       motivos: texto(a.reasons ?? a.reason)
@@ -235,7 +242,7 @@ export function leerZonas(json, capa) {
       superior: { m: metros(a.upper, a.uom), ref: referencia(a.upperReference) },
       horario: horario(a),
       destacado: destacadoDe(html),
-      texto: textoPlano(html),
+      texto: [...lineasNombre.slice(1), ...textoPlano(html)],
       enlaces: enlacesDe(html),
       // Puede traer varios («a@x.es;b@y.es»); solo los que tienen forma de correo.
       emails: [...new Set(texto(a.email).split(/[;,/\s]+/).filter((e) => EMAIL.test(e)))],

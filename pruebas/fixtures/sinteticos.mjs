@@ -5,21 +5,27 @@ export const AHORA = Date.parse('2026-06-21T08:30:00Z'); // 10:30 en Madrid
 export const LUGAR = { lat: 40.4168, lon: -3.7038 };
 
 // 7 días de Open-Meteo en horas Unix, Madrid (UTC+2 en verano).
-export function respuestaOpenMeteo({ viento = 3, racha = 5, lluvia = 0, prob = 0, nubes = 10, temp = 22, td = 10, vis = 24000, radiacion = 700, codigo = 1 } = {}) {
+export function respuestaOpenMeteo({ viento = 3, racha = 5, lluvia = 0, prob = 0, nubes = 10, temp = 22, td = 10, vis = 24000, radiacion = 700, directa, difusa, codigo = 1 } = {}) {
   const inicio = Date.parse('2026-06-20T22:00:00Z') / 1000; // 00:00 local del 21
   const n = 168;
   const t = Array.from({ length: n }, (_, k) => inicio + k * 3600);
   const fill = (v) => t.map((_, k) => (typeof v === 'function' ? v(k) : v));
+  // Como en Open-Meteo, la lluvia, su probabilidad, las rachas y la radiación
+  // son de la hora ANTERIOR: lo que se pide para la hora k sale con la
+  // etiqueta k + 1 (la primera etiqueta repite la hora 0).
+  const previa = (v) => t.map((_, k) => (typeof v === 'function' ? v(Math.max(0, k - 1)) : v));
   return {
     latitude: 40.42, longitude: -3.7, elevation: 657, timezone: 'Europe/Madrid', utc_offset_seconds: 7200,
     hourly: {
       time: t,
-      temperature_2m: fill(temp), dew_point_2m: fill(td), precipitation_probability: fill(prob), precipitation: fill(lluvia),
+      temperature_2m: fill(temp), dew_point_2m: fill(td), precipitation_probability: previa(prob), precipitation: previa(lluvia),
       weather_code: fill(codigo), cloud_cover: fill(nubes), visibility: fill(vis),
       wind_speed_10m: fill(viento), wind_speed_80m: fill((k) => (typeof viento === 'function' ? viento(k) : viento) * 1.3),
       wind_speed_120m: fill((k) => (typeof viento === 'function' ? viento(k) : viento) * 1.4),
       wind_speed_180m: fill((k) => (typeof viento === 'function' ? viento(k) : viento) * 1.5),
-      wind_direction_10m: fill(270), wind_direction_120m: fill(280), wind_gusts_10m: fill(racha), shortwave_radiation: fill(radiacion),
+      wind_direction_10m: fill(270), wind_direction_120m: fill(280), wind_gusts_10m: previa(racha), shortwave_radiation: previa(radiacion),
+      ...(directa === undefined ? {} : { direct_radiation: previa(directa) }),
+      ...(difusa === undefined ? {} : { diffuse_radiation: previa(difusa) }),
     },
   };
 }

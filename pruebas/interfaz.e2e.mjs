@@ -181,7 +181,8 @@ try {
   assert.equal(await page.locator('#zonas > .lista-zonas > .zona').count(), 5);
   assert.equal(await page.locator('#zonas .zonas-otras .zona').count(), 1, 'la TMA empieza a 305 m: aparte');
   const zonasTexto = await page.textContent('#zonas');
-  assert.match(zonasTexto, /MADRID\/Getafe<script>/, 'el nombre escapado, tal cual');
+  assert.match(zonasTexto, /MADRID\/Getafe/, 'el nombre, en texto');
+  assert.doesNotMatch(zonasTexto, /<script>/, 'sin la etiqueta que traía');
   assert.equal(await page.locator('#zonas script').count(), 0);
   assert.doesNotMatch(zonasTexto, /<elem>|<font|<p>|&lt;/, 'el HTML de ENAIRE no se ve');
   assert.match(zonasTexto, /Desde 60 m hasta 305 m sobre el suelo/);
@@ -193,7 +194,13 @@ try {
   assert.equal(await destacadoZona.isVisible(), false);
   await page.locator('#zonas .zona summary').first().click();
   assert.equal(await destacadoZona.isVisible(), true, 'al tocarla se ve lo que dice ENAIRE');
+  // Un repintado (tocar una hora de la tabla) no la vuelve a plegar.
+  await page.locator('#horas tr.hora').nth(1).locator('td').nth(2).click();
+  await page.locator('#horas .fila-detalle').waitFor();
+  assert.equal(await page.locator('#zonas .zona details[open]').count(), 1, 'la zona abierta sigue abierta al repintar');
+  await page.locator('#horas tr.hora').nth(1).locator('td').nth(2).click();
   await page.locator('#zonas .zona summary').first().click();
+  assert.equal(await page.locator('#zonas .zona details[open]').count(), 0);
   // Lo de más uso primero: los días y la tabla de horas, antes que las zonas.
   assert.ok(await page.evaluate(() => document.querySelector('#horas').compareDocumentPosition(document.querySelector('#zonas')) & Node.DOCUMENT_POSITION_FOLLOWING), 'las zonas, después de la tabla de horas');
   // En el cartel, lo que no está en verde primero; lo verde, plegado con su cuenta.
@@ -264,12 +271,45 @@ try {
   assert.match(informe, /Irradiancia/);
   assert.equal(await page.locator('#informe').isVisible(), false, 'en pantalla no se ve');
   await page.locator('#ahora .condicion').filter({ hasText: 'Irradiancia' }).waitFor({ state: 'attached' });
+  // Los paneles de la planta: solo con termografía FV, se guardan y cambian la irradiancia.
+  assert.equal(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'inclinación visible en termografía FV');
+  assert.equal(await page.inputValue('#aj-panel-inclinacion'), '30');
+  assert.equal(await page.inputValue('#aj-panel-orientacion'), '180');
+  // Ajustes está en otra pestaña: se cambia el valor y se lanza el «change», como en el móvil.
+  await page.evaluate(() => {
+    for (const [sel, v] of [['#aj-panel-inclinacion', '25'], ['#aj-panel-orientacion', '225']]) {
+      const el = document.querySelector(sel);
+      el.value = v;
+      el.dispatchEvent(new Event('change'));
+    }
+  });
+  await page.locator('#ahora .condicion').filter({ hasText: 'Irradiancia' }).waitFor({ state: 'attached' });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:ajustes')).panelOrientacion), 225);
   await page.locator('[data-check="0"]').check();
   await page.reload();
   assert.ok(await page.locator('[data-check="0"]').isChecked(), 'la checklist se guarda');
   assert.equal(await page.inputValue('#sel-mision'), 'termografia_fv', 'los ajustes se guardan');
+  assert.equal(await page.inputValue('#aj-panel-inclinacion'), '25', 'la inclinación de los paneles se guarda');
+  assert.equal(await page.inputValue('#aj-panel-orientacion'), '225');
+  // Seguidor: la inclinación la pone el sol, así que no se pregunta.
+  await page.evaluate(() => {
+    const el = document.querySelector('#aj-panel-orientacion');
+    el.value = 'seguidor';
+    el.dispatchEvent(new Event('change'));
+  });
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:ajustes')).panelSeguidor), true);
+  assert.notEqual(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'con seguidor no se pide inclinación');
+  await page.reload();
+  assert.equal(await page.inputValue('#aj-panel-orientacion'), 'seguidor', 'el seguidor se guarda');
+  await page.evaluate(() => {
+    const el = document.querySelector('#aj-panel-orientacion');
+    el.value = '225';
+    el.dispatchEvent(new Event('change'));
+  });
+  assert.equal(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'sin seguidor vuelve la inclinación');
   await page.getByRole('radio', { name: 'Recreativo' }).click();
   assert.ok(await page.locator('#checklist').isHidden());
+  assert.notEqual(await page.locator('#campo-panel-inclinacion').getAttribute('hidden'), null, 'fuera de termografía FV no sale');
 
   // Tocar una fila (cualquier celda, no solo la hora) la abre con su perfil de viento y sus factores.
   await page.locator('#horas tr.hora').first().locator('td').nth(2).click();
@@ -303,6 +343,73 @@ try {
   await page.locator('[data-vista="ajustes"]').click();
   assert.equal(await page.locator('#vista-prevision').isHidden(), true);
   assert.equal(await page.locator('[data-vista="ajustes"]').getAttribute('aria-selected'), 'true');
+  // Novedades: la primera vez no hay aviso (no hay «antes»); la versión del
+  // pie abre el historial entero, con lo más importante y cada versión.
+  assert.equal(await page.locator('#aviso-novedades').isVisible(), false);
+  const versionApp = JSON.parse(await readFile(join(raiz, 'package.json'), 'utf8')).version;
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:version-vista'))), versionApp, 'se apunta la versión vista');
+  await page.locator('#btn-novedades').click();
+  await page.locator('#novedades-cuerpo details').first().waitFor();
+  assert.match(await page.textContent('#novedades-cuerpo h3:first-child'), /^Lo más importante hasta ahora$/);
+  assert.match(await page.textContent('#novedades-cuerpo'), /Todas las versiones \(\d+\)/);
+  assert.match(await page.textContent('#novedades-cuerpo details[open] summary'), new RegExp(`^v${versionApp.replace(/\./g, '\\.')}\\d{2}-\\d{2}-\\d{4}$`), 'la última, abierta y con su fecha');
+  assert.match(await page.textContent('#novedades-cuerpo details:last-of-type summary'), /^v0\.1\.0/);
+  await page.locator('#dlg-novedades button[value="cerrar"]').click();
+  // Tras una actualización (venía de la 0.40.0): un aviso, una sola vez, que
+  // abre lo nuevo desde esa versión.
+  await page.evaluate(() => localStorage.setItem('drone-forecast:version-vista', JSON.stringify('0.40.0')));
+  await page.reload();
+  await page.locator('#aviso-novedades').filter({ hasText: `Actualizada a la v${versionApp}.` }).waitFor();
+  if (process.env.CAPTURA_NOVEDADES) await page.screenshot({ path: process.env.CAPTURA_NOVEDADES.replace('.png', '-aviso.png') });
+  await page.locator('#aviso-novedades [data-accion="novedades"]').click();
+  await page.locator('#novedades-cuerpo details').first().waitFor();
+  assert.equal(await page.textContent('#novedades-cuerpo h3:first-child'), 'Desde tu última versión (v0.40.0)');
+  if (process.env.CAPTURA_NOVEDADES) await page.locator('#dlg-novedades').screenshot({ path: process.env.CAPTURA_NOVEDADES });
+  const nuevas = await page.locator('#novedades-cuerpo h3:first-child ~ details[open] summary').allTextContents();
+  assert.ok(nuevas.some((t) => t.startsWith('v0.41.0')) && !nuevas.some((t) => t.startsWith('v0.40.0')), nuevas.join(' | '));
+  await page.locator('#dlg-novedades button[value="cerrar"]').click();
+  assert.equal(await page.locator('#aviso-novedades').isVisible(), false);
+  await page.reload();
+  await page.locator('#ahora .cartel').waitFor();
+  assert.equal(await page.locator('#aviso-novedades').isVisible(), false, 'visto, no vuelve a salir');
+  await page.locator('[data-vista="ajustes"]').click();
+  // Privacidad y aviso legal: desde el pie y con el enlace directo …/#privacidad.
+  await page.locator('[data-accion="privacidad"]').click();
+  assert.match(await page.textContent('#dlg-privacidad'), /No hay cuentas[^]*Open-Meteo[^]*ENAIRE Drones/);
+  await page.locator('#dlg-privacidad button[value="cerrar"]').click();
+  // Copia de seguridad: exportar todo y volver a importarlo (lo de ahora se sustituye, preguntando antes).
+  await page.evaluate(() => localStorage.setItem('drone-forecast:trabajos', JSON.stringify([{ id: 'tc', nombre: 'Copia <b>', lugar: { nombre: 'Getafe', lat: 40.3057, lon: -3.7329 }, tipo: 'general', desde: '2026-01-01', hasta: '2099-01-01', horaInicio: 9, horaFin: 14, jornadas: 1, horasJornada: 2, fraccionable: false, ajustes: {}, planes: [] }])));
+  const descargaCopia = page.waitForEvent('download');
+  await page.locator('[data-accion="exportar-copia"]').click();
+  const copia = await descargaCopia;
+  assert.match(copia.suggestedFilename(), /^drone-forecast-copia-\d{4}-\d\d-\d\d\.json$/);
+  const textoCopia = await readFile(await copia.path(), 'utf8');
+  const jCopia = JSON.parse(textoCopia);
+  assert.equal(jCopia.app, 'drone-forecast-copia');
+  assert.deepEqual(jCopia.datos.trabajos.map((t) => t.nombre), ['Copia <b>']);
+  assert.equal(jCopia.datos.lugar.nombre, 'Getafe<img src=x onerror="window.__xss=1">');
+  assert.match(await page.textContent('#estado-copia'), /^Copia descargada/);
+  // Se borra todo y se importa la copia: primero se cancela, luego se acepta.
+  await page.evaluate(() => {
+    localStorage.removeItem('drone-forecast:trabajos');
+    localStorage.setItem('drone-forecast:favoritos', '[]');
+  });
+  page.once('dialog', (d) => d.dismiss());
+  await page.setInputFiles('#fichero-copia', { name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(textoCopia) });
+  await page.locator('#estado-copia').filter({ hasText: 'No se ha importado nada.' }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('drone-forecast:trabajos')), null);
+  let preguntaCopia = '';
+  page.once('dialog', (d) => ((preguntaCopia = d.message()), d.accept()));
+  await page.setInputFiles('#fichero-copia', { name: 'copia.json', mimeType: 'application/json', buffer: Buffer.from(textoCopia) });
+  await page.waitForEvent('load');
+  assert.match(preguntaCopia, /^¿Cambiar todo lo de este móvil por la copia del \d{4}-\d\d-\d\d\? Trae \d+ favoritos?, \d+ vuelos? en el diario, \d+ vuelos? planificados?, 1 trabajo\./);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:trabajos')).map((t) => t.nombre)), ['Copia <b>']);
+  assert.equal(await page.evaluate(() => window.__xss), undefined);
+  // Un fichero que no es una copia: lo dice y no toca nada.
+  await page.locator('[data-vista="ajustes"]').click();
+  await page.setInputFiles('#fichero-copia', { name: 'foto.json', mimeType: 'application/json', buffer: Buffer.from('{"hola":1}') });
+  await page.locator('#estado-copia').filter({ hasText: 'No se pudo importar «foto.json»: El fichero no es una copia de Drone Forecast.' }).waitFor();
+  await page.evaluate(() => localStorage.removeItem('drone-forecast:trabajos'));
   // Instalar: sin invitación del navegador la tarjeta no sale; con ella, el
   // botón lanza la ventana de instalación del navegador.
   assert.ok(await page.locator('#instalar').isHidden(), 'sin invitación, nada que instalar');
@@ -387,7 +494,7 @@ try {
   assert.match(diag, /Lugar: Getafe/);
   assert.match(diag, /Órbitas: 24 \(despliegue\)/);
   assert.match(diag, /Ahora \d\d:\d\d → /);
-  assert.match(diag, /ENAIRE: dentro · 6 zonas \(MADRID\/Getafe<script>, ATZ MADRID\/GETAFE, /);
+  assert.match(diag, /ENAIRE: dentro · 6 zonas \(MADRID\/Getafe, ATZ MADRID\/GETAFE, /);
   assert.match(diag, /Aviso de ventana: apagado/);
   await page.locator('#estado-diagnostico').filter({ hasText: /Copiado|Copiar/ }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), diag, 'el portapapeles tiene el informe');
@@ -533,7 +640,7 @@ try {
   await page.locator('[data-informe-plan]').click();
   await page.waitForFunction(() => window.__impreso === 1);
   const informePlan = await page.textContent('#informe');
-  assert.match(informePlan, /^\s*Vuelo planificado\s*Getafe<img[^]*Vuelo\s*\w+ \d{1,2} \w+, 10:00–12:00 · Cliente <b>[^]*Previsión de esas horas\s*(Verde|Ámbar|Rojo)/);
+  assert.match(informePlan, /^\s*Vuelo planificado\s*Getafe<img[^]*Vuelo\s*[^\s\d]+ \d{1,2} [^\s,]+, 10:00–12:00 · Cliente <b>[^]*Previsión de esas horas\s*(Verde|Ámbar|Rojo)/);
   assert.match(informePlan, /CTR MADRID: requiere autorización/);
   assert.match(informePlan, /Las horas del vuelo/);
   assert.equal(await page.locator('#informe .horas-informe').first().locator('tr').count(), 3, 'cabecera y las dos horas del plan');
@@ -618,6 +725,26 @@ try {
   assert.match(await page.textContent('#lista-trabajos .t-propuesta'), /^Lo mejor(, con precaución[^:]*)?: [^\s,]+, \d{1,2} [^\s,]+ de \d\d:00 a \d\d:00 y [^\s,]+, \d{1,2} [^\s,]+ de \d\d:00 a \d\d:00\.$/u);
   assert.equal(await page.locator('#lista-trabajos .t-dia').count(), 7, 'un día por cada día del permiso');
   assert.deepEqual(await page.locator('#lista-trabajos .t-dia em').allTextContents(), ['Jornada 1', 'Jornada 2']);
+  // Tocar un día abre su previsión hora a hora dentro de la tarjeta, con la jornada marcada.
+  const diaJornada = page.locator('#lista-trabajos .t-dia.elegido').first();
+  await diaJornada.click();
+  await page.locator('#lista-trabajos .t-prevision').waitFor();
+  assert.equal(await diaJornada.getAttribute('aria-expanded'), 'true');
+  assert.match(await page.textContent('#lista-trabajos .t-prevision strong'), /^Previsión del [^\s,]+, \d{1,2} [^\s,]+$/u);
+  assert.ok((await page.locator('#lista-trabajos .t-prevision tbody tr').count()) >= 1);
+  assert.equal(await page.locator('#lista-trabajos .t-prevision tr.en-ventana').count(), 1, 'la jornada de 1 h, marcada');
+  assert.match(await page.textContent('#lista-trabajos .t-prevision .nota:last-of-type'), /^Viento a 120 m en km\/h\. En negrita, tu horario \(0–24 h\); con raya, la jornada propuesta\.$/);
+  if (process.env.CAPTURA_TRABAJOS) await page.locator('#lista-trabajos .trabajo').screenshot({ path: process.env.CAPTURA_TRABAJOS.replace('.png', '-dia.png') });
+  await diaJornada.click();
+  assert.equal(await page.locator('#lista-trabajos .t-prevision').count(), 0, 'tocarlo otra vez la cierra');
+  // Un día sin previsión todavía lo dice.
+  const sinPrev = page.locator('#lista-trabajos .t-dia.sin-prevision');
+  if (await sinPrev.count()) {
+    await sinPrev.first().click();
+    assert.match(await page.textContent('#lista-trabajos .t-prevision'), /Aún no hay previsión para ese día|aún no llega a todo tu horario/);
+    await page.locator('#lista-trabajos .t-prevision [aria-label="Cerrar la previsión del día"]').click();
+    assert.equal(await page.locator('#lista-trabajos .t-prevision').count(), 0);
+  }
   assert.equal(await page.evaluate(() => window.__xss), undefined);
   if (process.env.CAPTURA_TRABAJOS) await page.screenshot({ path: process.env.CAPTURA_TRABAJOS, fullPage: true });
   // Apuntar: dos vuelos planificados con su nota; el botón desaparece (ya coincide).
@@ -880,7 +1007,7 @@ try {
   const enPunto = await page.locator('#punto-zonas li').allTextContents();
   assert.equal(enPunto.length, 6, enPunto.join(' | '));
   assert.ok(enaireUrls.some((u) => u.includes('esriGeometryPoint') && u.includes('geometry=-3.732900%2C40.305700')), 'consulta del punto tocado');
-  assert.ok(enPunto.some((t) => t.startsWith('MADRID/Getafe<script>') && t.includes('te afecta a 120 m')), 'el HTML de fuera sale como texto');
+  assert.ok(enPunto.some((t) => t.startsWith('MADRID/Getafe ') && t.includes('te afecta a 120 m')), 'el HTML de fuera sale como texto');
   assert.match(enPunto.at(-1), /^TMA MADRID .*no te afecta a 120 m$/, 'lo que no te afecta, al final');
   assert.equal(await page.evaluate(() => window.__xss), undefined);
   const pedidasAntes = formasPedidas.length;
@@ -906,7 +1033,7 @@ try {
   // Las de viento fuerte (las impares), siempre en rojo; las tranquilas, según la hora (de noche también rojas por la luz).
   const clases = await page.locator('#mapa .mapa-nubes rect.celda-nube').evaluateAll((rs) => rs.map((r) => r.getAttribute('class')));
   assert.ok(clases.filter((_, i) => i % 2).every((c) => c.includes('v-no')), 'las de viento fuerte, en rojo');
-  assert.match(await page.textContent('#mapa-nubes-texto'), /^Dónde se puede volar con tu DJI [^·]+ a 120 m · \w+ \d+ a las \d\d:00: \d+ en verde, \d+ en ámbar, \d+ en rojo \(el rojo, sobre todo por \S/);
+  assert.match(await page.textContent('#mapa-nubes-texto'), /^Dónde se puede volar con tu DJI [^·]+ a 120 m · [^\s\d]+ \d+ a las \d\d:00: \d+ en verde, \d+ en ámbar, \d+ en rojo \(el rojo, sobre todo por \S/);
   // Viento a tu altura: una flecha por celda, del mismo tiempo (sin pedir otra vez), con el color del semáforo.
   await page.selectOption('#mapa-nubes-capa', 'viento');
   await page.locator('#mapa-nubes-texto').filter({ hasText: 'Viento a 120 m' }).waitFor();
@@ -923,7 +1050,7 @@ try {
   assert.equal(await page.locator('#mapa .mapa-nubes rect.celda-nube').count(), 49);
   assert.equal(await page.locator('#mapa .mapa-nubes rect.celda-nube.v-no').count(), 0, 'ya no es el semáforo');
   assert.equal(await page.locator('#mapa .mapa-flechas .flecha').count(), 0, 'ni las flechas');
-  assert.match(await page.textContent('#mapa-nubes-texto'), /^Nubes bajas · \w+ \d+ a las \d\d:00 · cubren de media un \d+ %\. Más oscuro, más cubierto\.$/);
+  assert.match(await page.textContent('#mapa-nubes-texto'), /^Nubes bajas · [^\s\d]+ \d+ a las \d\d:00 · cubren de media un \d+ %\. Más oscuro, más cubierto\.$/);
   const opacidades = await page.locator('#mapa .mapa-nubes rect.celda-nube').evaluateAll((rs) => [...new Set(rs.map((r) => r.getAttribute('fill-opacity')))].sort());
   assert.deepEqual(opacidades, ['0.08', '0.68'], 'más oscuro donde más cubre (10 % y 90 %, × 0,75)');
   await page.selectOption('#mapa-nubes-capa', 'altas');
@@ -1038,6 +1165,61 @@ try {
   assert.match(await p4.textContent('#ahora'), /31 °C/, 'la previsión es la del lugar nuevo');
   assert.doesNotMatch(await p4.textContent('#ahora'), /18 °C/, 'la del anterior, que llegó tarde, no la pisa');
 
+  // Auditoría (17-12-2026): búsqueda lenta que pisaba a la nueva, «Nubes por
+  // altura» que tras un fallo se descargaba sin fin, y sin cobertura un
+  // reintento por minuto que además cerraba la gráfica abierta.
+  {
+    const ctxA = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const pA = await ctxA.newPage();
+    pA.on('pageerror', (e) => errores.push(e.message));
+    let sinRed = false;
+    let previsiones = 0;
+    let altura = 0;
+    await pA.route('https://api.open-meteo.com/**', (r) => {
+      const u = r.request().url();
+      if (u.includes('geopotential')) {
+        altura++;
+        return r.abort();
+      }
+      if (!u.includes('models=')) previsiones++;
+      if (sinRed) return r.abort();
+      return r.fulfill({ json: meteo() });
+    });
+    await pA.route('https://geocoding-api.open-meteo.com/**', async (r) => {
+      const q = new URL(r.request().url()).searchParams.get('name');
+      if (q === 'Lento') await new Promise((ok) => setTimeout(ok, 1500));
+      return r.fulfill({ json: { results: [{ name: q, admin1: 'X', country: 'España', latitude: 40.3, longitude: -3.7 }] } });
+    });
+    await pA.route('https://servais.enaire.es/**', (r) => r.fulfill({ json: { features: [] } }));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await pA.route(r, (x) => x.fulfill({ json: [] }));
+    await pA.clock.install();
+    await pA.goto(url);
+    await pA.getByText('¿Dónde vas a volar?').waitFor();
+    await pA.getByRole('button', { name: 'Buscar lugar' }).click();
+    await pA.fill('#txt-buscar', 'Lento');
+    await pA.press('#txt-buscar', 'Enter');
+    await pA.waitForTimeout(100);
+    await pA.fill('#txt-buscar', 'Rapido');
+    await pA.press('#txt-buscar', 'Enter');
+    await pA.locator('#resultados').filter({ hasText: 'Rapido' }).waitFor();
+    await pA.waitForTimeout(2000);
+    assert.match(await pA.textContent('#resultados'), /Rapido/, 'la búsqueda lenta no pisa a la nueva');
+    await pA.locator('[data-res="0"]').click();
+    await pA.locator('#ahora .cartel').waitFor();
+    await pA.locator('details.mas-altura summary').click();
+    await pA.locator('details.mas-altura').filter({ hasText: 'No se pudieron descargar' }).waitFor();
+    await pA.waitForTimeout(1500);
+    assert.equal(altura, 1, `nubes por altura: ${altura} peticiones tras un fallo`);
+    await pA.locator('details.mas-grafica summary').click();
+    sinRed = true;
+    const antes = previsiones;
+    await pA.clock.runFor(41 * 60000);
+    await pA.waitForTimeout(500);
+    assert.ok(previsiones - antes <= 3, `sin cobertura, ${previsiones - antes} descargas en 10 min`);
+    assert.equal(await pA.locator('details.mas-grafica[open]').count(), 1, 'la gráfica abierta sigue abierta');
+    await ctxA.close();
+  }
+
   // Previsión caducada (sin cobertura y con lo guardado de hace días): no se
   // enseña una hora vieja como si fuera «ahora».
   const ctx5 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
@@ -1075,6 +1257,9 @@ try {
     localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: 'Madrid', lat: 40.3, lon: -3.73 }));
     // Con los 24 satélites de prueba se ven unos 7: el aviso usa estos ajustes, no los de fábrica.
     localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ minSats: 4 }));
+    // Como si se hubiera activado en este móvil: el navegador lo tiene registrado
+    // (Chromium sin instalar la app no deja registrarlo de verdad).
+    if (window.PeriodicSyncManager) PeriodicSyncManager.prototype.getTags = async () => ['aviso-ventana'];
   });
   const p6 = await ctx6.newPage();
   p6.on('pageerror', (e) => errores.push(e.message));
@@ -1106,6 +1291,26 @@ try {
   assert.ok(notif, 'el instalador no ha avisado');
   assert.equal(notif.titulo, 'Mañana se puede volar en Getafe');
   assert.match(notif.cuerpo, /^Getafe: \d\d:00–\d\d:00 \(\d+ h\)$/);
+  // Activado en otro móvil (una copia importada): aquí no está registrado, así
+  // que se apaga y se dice, en vez de enseñarlo activo sin que avise nunca.
+  {
+    const ctx7 = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+    await ctx7.grantPermissions(['notifications'], { origin: url.replace(/\/$/, '') });
+    await ctx7.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await ctx7.route(r, (x) => x.fulfill({ json: [] }));
+    await ctx7.route('https://servais.enaire.es/**', (x) => x.fulfill({ json: { features: [] } }));
+    await ctx7.addInitScript(() => {
+      localStorage.setItem('drone-forecast:aviso', 'true');
+      if (window.PeriodicSyncManager) PeriodicSyncManager.prototype.getTags = async () => [];
+    });
+    const p7 = await ctx7.newPage();
+    p7.on('pageerror', (e) => errores.push(e.message));
+    await p7.goto(url);
+    await p7.waitForFunction(() => localStorage.getItem('drone-forecast:aviso') === 'false', null, { timeout: 15000 });
+    assert.match(await p7.textContent('#estado-aviso'), /no lo tiene registrado[^]*Vuelve a activarlo/);
+    assert.equal(await p7.locator('#aj-aviso').isChecked(), false);
+    await ctx7.close();
+  }
   // Próxima ventana: dice el día y las horas, y tocarla lleva a ese día.
   const proxima = p6.locator('#ahora .ventana-hoy button');
   assert.match(await proxima.textContent(), /^(Hoy|Mañana) · \d\d:00–\d\d:00 ›$/);

@@ -18,6 +18,10 @@ export const VARIABLES = [
   'wind_direction_120m',
   'wind_gusts_10m',
   'shortwave_radiation',
+  // Directa y difusa por separado: con ellas se calcula la irradiancia en el
+  // plano de los paneles (termografía FV, irradiancia.js).
+  'direct_radiation',
+  'diffuse_radiation',
   // Para el riesgo de tormenta aunque el modelo no la pinte: energía
   // disponible para la convección y estabilidad del aire.
   'cape',
@@ -67,16 +71,33 @@ function num(v) {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
+// Una zona horaria que Intl no conoce tumbaría toda la previsión al partir
+// los días: se acepta solo si Intl la entiende.
+export function zonaValida(zona) {
+  if (typeof zona !== 'string' || !zona) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zona });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function leerPrevision(json) {
   const h = json?.hourly;
   if (!h || !Array.isArray(h.time)) throw new Error('La respuesta de Open-Meteo no trae horas');
   const col = (k) => (Array.isArray(h[k]) ? h[k] : []);
+  // Open-Meteo da la lluvia, su probabilidad, las rachas y la radiación como
+  // resumen de la HORA ANTERIOR: el dato de las 16:00 es lo que pasa de 15 a
+  // 16. Aquí cada hora es su tramo [ms, ms+1h), así que esos se leen del
+  // instante siguiente (la última hora se queda sin ellos).
+  const sig = (nombre, k) => num(col(nombre)[k + 1]);
   const horas = h.time.map((t, k) => ({
     ms: t * 1000,
     temp: num(col('temperature_2m')[k]),
     td: num(col('dew_point_2m')[k]),
-    probLluvia: num(col('precipitation_probability')[k]),
-    lluvia: num(col('precipitation')[k]),
+    probLluvia: sig('precipitation_probability', k),
+    lluvia: sig('precipitation', k),
     codigo: num(col('weather_code')[k]),
     nubes: num(col('cloud_cover')[k]),
     visibilidad: num(col('visibility')[k]),
@@ -86,10 +107,12 @@ export function leerPrevision(json) {
       120: num(col('wind_speed_120m')[k]),
       180: num(col('wind_speed_180m')[k]),
     },
-    racha10: num(col('wind_gusts_10m')[k]),
+    racha10: sig('wind_gusts_10m', k),
     dir10: num(col('wind_direction_10m')[k]),
     dir120: num(col('wind_direction_120m')[k]),
-    radiacion: num(col('shortwave_radiation')[k]),
+    radiacion: sig('shortwave_radiation', k),
+    radDirecta: sig('direct_radiation', k),
+    radDifusa: sig('diffuse_radiation', k),
     cape: num(col('cape')[k]),
     li: num(col('lifted_index')[k]),
     nubesBajas: num(col('cloud_cover_low')[k]),
@@ -98,7 +121,7 @@ export function leerPrevision(json) {
   }));
   return {
     horas,
-    zona: typeof json.timezone === 'string' ? json.timezone : 'UTC',
+    zona: zonaValida(json.timezone) ? json.timezone : 'UTC',
     elevacion: num(json.elevation) ?? 0,
   };
 }
@@ -123,9 +146,11 @@ export function leerConsenso(json) {
     }
     // Las rachas de cada modelo: la peor se mira aparte (fRachas), para que
     // no se escape un modelo que ve rachas fuertes.
+    // Las rachas son el máximo de la hora anterior: las del tramo [t, t+1h)
+    // vienen con la etiqueta siguiente (como en leerPrevision).
     const rachas = {};
     for (const [modelo, s] of seriesRacha) {
-      const v = num(s?.[i]);
+      const v = num(s?.[i + 1]);
       if (v !== null) rachas[modelo] = v;
     }
     const vals = Object.values(valores);

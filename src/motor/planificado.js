@@ -4,6 +4,7 @@
 // rojo). El juicio de cada hora es el de construirPrevision: el mismo que
 // enseña la pantalla.
 
+import { zonaValida } from './meteo.js';
 import { fmtHora } from './unidades.js';
 
 export const DURACIONES = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -75,6 +76,9 @@ export function planesValidos(lista, ahora = Date.now(), margen = 0) {
       (p) =>
         p &&
         typeof p.id === 'string' &&
+        // El id va tal cual en el UID del .ics: nada de saltos de línea ni rarezas.
+        /^[\w.-]{1,60}$/.test(p.id) &&
+        (p.zona === undefined || p.zona === '' || zonaValida(p.zona)) &&
         Number.isFinite(p.ms) &&
         DURACIONES.includes(p.horas) &&
         p.lugar &&
@@ -82,6 +86,11 @@ export function planesValidos(lista, ahora = Date.now(), margen = 0) {
         Number.isFinite(p.lugar.lon) &&
         p.ms + p.horas * HORA + margen > ahora,
     )
+    .map((p) => ({
+      ...p,
+      nota: String(p.nota ?? '').slice(0, 500),
+      lugar: { ...p.lugar, nombre: String(p.lugar.nombre ?? '').slice(0, 120) },
+    }))
     .sort((a, b) => a.ms - b.ms)
     .slice(0, MAXIMO_PLANES);
 }
@@ -114,7 +123,7 @@ export function empeora(antes, ahora) {
 
 /** «jue 20, 10:00–12:00» en la zona del lugar. */
 export function cuandoPlan(plan) {
-  const zona = plan.zona || undefined;
+  const zona = zonaValida(plan.zona) ? plan.zona : undefined;
   const dia = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short', timeZone: zona })
     .format(new Date(plan.ms))
     .replace(/,/g, ''); // «lun, 22 jun» → «lun 22 jun»

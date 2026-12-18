@@ -5,9 +5,10 @@
 import { eventosSol, posicionSol } from './astro.js';
 import { DRONES, SUCESORES, dronPorId, idDron } from './drones.js';
 import { kpEn } from './kp.js';
-import { techoNubes } from './meteo.js';
+import { techoNubes, zonaValida } from './meteo.js';
 import { misionActiva } from './misiones.js';
 import { antiguedadDias, contarVisibles } from './satelites.js';
+import { irradianciaPanel } from './irradiancia.js';
 import { evaluarHora } from './veredicto.js';
 import { mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
 import { rachaEnAltura, vientoEnAltura } from './viento.js';
@@ -24,6 +25,12 @@ export const AJUSTES_INICIALES = {
   maxKp: 4,
   permitirNoche: false,
   tempInterior: 20,
+  // Paneles de la planta (termografía FV): fijos a 30° y al sur es lo más
+  // común en España; el piloto pone los de su planta.
+  panelInclinacion: 30,
+  panelOrientacion: 180,
+  // Seguidor de un eje (gira de este a oeste): entonces no cuentan las dos de arriba.
+  panelSeguidor: false,
   // Los drones que tiene el piloto, para comparar el veredicto de ahora con cada uno.
   misDrones: [],
 };
@@ -37,9 +44,15 @@ export function normalizarAjustes(a = {}) {
   r.minSats = acotar(r.minSats, 4, 40, 12);
   r.maxKp = acotar(r.maxKp, 1, 9, 4);
   r.tempInterior = acotar(r.tempInterior, 5, 35, 20);
+  r.panelInclinacion = Math.round(acotar(r.panelInclinacion, 0, 90, 30));
+  r.panelOrientacion = Math.round(acotar(r.panelOrientacion, 0, 359, 180));
+  r.panelSeguidor = r.panelSeguidor === true;
   r.personalizado.maxViento = acotar(r.personalizado.maxViento, 2, 30, 10);
   r.personalizado.tempMin = acotar(r.personalizado.tempMin, -40, 20, -10);
   r.personalizado.tempMax = acotar(r.personalizado.tempMax, 10, 60, 40);
+  // Un rango al revés (mínima 20, máxima 10) pondría todas las horas en rojo.
+  if (r.personalizado.tempMin >= r.personalizado.tempMax)
+    [r.personalizado.tempMin, r.personalizado.tempMax] = [r.personalizado.tempMax, r.personalizado.tempMin];
   if (!['recreativo', 'profesional'].includes(r.modo)) r.modo = 'recreativo';
   // Categoría abierta: 120 m como mucho. En profesional se deja hasta 180.
   r.altitud = Math.min(r.altitud, r.modo === 'profesional' ? 180 : 120);
@@ -58,7 +71,9 @@ const formatosDia = new Map();
 function claveDia(ms, zona) {
   let f = formatosDia.get(zona);
   if (!f) {
-    f = new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit' });
+    // Una zona que Intl no conoce, en UTC: mejor eso que quedarse sin previsión.
+    const tz = zonaValida(zona) ? zona : 'UTC';
+    f = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
     formatosDia.set(zona, f);
   }
   return f.format(new Date(ms));
@@ -105,6 +120,17 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
       dirAlt: aj.altitud >= 60 && Number.isFinite(base.dir120) ? base.dir120 : base.dir10,
       solElev: posicionSol(base.ms + 1800000, lugar.lat, lugar.lon).elevacion,
       techo: techoNubes(base.temp, base.td),
+      radiacionPanel: irradianciaPanel({
+        global: base.radiacion,
+        directa: base.radDirecta,
+        difusa: base.radDifusa,
+        ms: base.ms,
+        lat: lugar.lat,
+        lon: lugar.lon,
+        inclinacion: aj.panelInclinacion,
+        orientacion: aj.panelOrientacion,
+        seguidor: aj.panelSeguidor,
+      }),
       kp: kpEn(kp, base.ms),
       sats: sats.length ? contarVisibles(sats, base.ms, lugar.lat, lugar.lon, alturaKm) : null,
       lluviaPrev3h: sumaPrevia(todas, k, 3),

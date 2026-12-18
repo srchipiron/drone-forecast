@@ -82,7 +82,7 @@ test('lo de fuera son datos: ni scripts, ni enlaces que no sean https, ni correo
     },
     'Urbana',
   )[0];
-  assert.equal(z.nombre, 'Zona <b>X</b>', 'el nombre se guarda tal cual: se escapa al pintarlo');
+  assert.equal(z.nombre, 'Zona X', 'el nombre, en texto (y además se escapa al pintarlo)');
   assert.ok(z.texto.every((p) => !/[<>]/.test(p)));
   assert.ok(z.texto.join(' ').includes('Hola & adiós —'));
   assert.deepEqual(z.enlaces, [{ url: 'https://bien.es/a', texto: 'bien' }]);
@@ -232,4 +232,13 @@ test('formas: a 120 m te afectan las del CTR; la TMA (desde 305 m) no', () => {
   assert.equal(aplica(f.find((z) => z.id === 'LEMD_CT'), 120, null), 'si');
   assert.equal(aplica(f.find((z) => z.id === 'LECM_TMA'), 120, null), 'no');
   assert.equal(aplica(f.find((z) => z.id === 'LEMD_CT'), 50, null), 'no', 'empieza en 60 m');
+});
+
+test('nombre con HTML de ENAIRE (Almería, 18-12-2026): la primera línea es el nombre y el resto va al texto', () => {
+  const [z] = leerZonas(
+    { features: [{ attributes: { name: 'Hospital de Torrecárdenas <br><b>Datos NO AIP.</b>Fuente de la información: AESA.', type: 'REQ_AUTHORIZATION', message: '<p>Helipuerto</p>' } }] },
+    'Urbana',
+  );
+  assert.equal(z.nombre, 'Hospital de Torrecárdenas');
+  assert.deepEqual(z.texto, ['Datos NO AIP. Fuente de la información: AESA.', 'Helipuerto']);
 });

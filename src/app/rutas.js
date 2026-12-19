@@ -4,7 +4,7 @@
 // se descarga, se guarda y se pinta. Todo lo de fuera, escapado con `esc`.
 
 import { construirPrevision } from '../motor/prevision.js';
-import { MAXIMO_RUTAS, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rutasValidas } from '../motor/ruta.js';
+import { MAXIMO_RUTAS, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rutasValidas, trozosRuta } from '../motor/ruta.js';
 import { MAX_PUNTOS, centroDe, leerTraza, zoomParaVer } from '../motor/traza.js';
 import { fmtHora, fmtViento } from '../motor/unidades.js';
 import { almacen } from './almacen.js';
@@ -35,6 +35,12 @@ export function crearRutasUI({ esc, ajustes }) {
   let mapa = null;
   let resultados = [];
   let turnoBusqueda = 0;
+  /** Los desplegables abiertos («id:mapa», «id:tramos»): repintar no los cierra. */
+  const abiertos = new Set();
+  /** Por id de ruta: su mapa ({caja, mapa}), que se conserva entre repintados. */
+  const mapas = new Map();
+  /** Por id de ruta: el último recorrido pintado (lo que colorea su mapa). */
+  const pintados = new Map();
 
   const guardar = () => almacen.guardarRutas(rutas);
   const km = (x) => `${x < 10 ? x.toFixed(1) : Math.round(x)} km`;
@@ -121,6 +127,7 @@ export function crearRutasUI({ esc, ajustes }) {
     const dias = mejoresSalidas(ruta, d.muestras, ps, ahora);
     const sel = elegida.get(ruta.id) ?? null;
     const r = recorrido(ruta, d.muestras, ps, sel ?? ahora);
+    pintados.set(ruta.id, r);
     const titulo = sel === null ? `Si sales ahora (${fmtHora(ahora, zona)})` : `Saliendo el ${dia(sel, zona)} a las ${fmtHora(sel, zona)}`;
     const etiquetaDia = (clave, k) => (k === 0 && clave === ps[0].dias[0]?.clave ? 'Hoy' : k <= 1 && clave === ps[0].dias[1]?.clave ? 'Mañana' : dia(Date.parse(`${clave}T12:00:00Z`), 'UTC'));
     const botones = dias
@@ -139,7 +146,11 @@ export function crearRutasUI({ esc, ajustes }) {
       ${r.completo ? '' : '<p class="nota">La previsión no llega hasta el final de la ruta a esa hora.</p>'}
       ${dias.length ? `<h4>Mejor hora para salir</h4><div class="ruta-salidas">${botones}</div>` : '<p class="nota">La previsión ya no cubre la ruta entera: prueba más tarde.</p>'}
       <div class="ruta-otra"><label>Otra hora de salida <select data-ruta-hora="${esc(ruta.id)}"><option value="">Ahora</option>${opciones}</select></label></div>
-      <details><summary>Tramo a tramo (${r.tramos.length} puntos)</summary>${tramosHtml(ruta, r, zona)}</details>
+      <details data-plegar="${esc(ruta.id)}:mapa"${abiertos.has(`${ruta.id}:mapa`) ? ' open' : ''}><summary>Ver en el mapa</summary>
+        <div class="mapa mapa-ruta-tarjeta" data-mapa-de="${esc(ruta.id)}"></div>
+        <p class="leyenda-ruta"><span class="l-ok">Buen momento</span><span class="l-precaucion">Con precaución</span><span class="l-no">Mejor no salir</span></p>
+        <p class="nota">Cada tramo con el tiempo que tendrás al pasar por él${sel === null ? ' si sales ahora' : ''}.</p></details>
+      <details data-plegar="${esc(ruta.id)}:tramos"${abiertos.has(`${ruta.id}:tramos`) ? ' open' : ''}><summary>Tramo a tramo (${r.tramos.length} puntos)</summary>${tramosHtml(ruta, r, zona)}</details>
       ${d.estado === 'error' ? `<p class="nota">No se pudo actualizar: es la previsión de ${esc(fmtHora(d.t, zona))}.</p>` : ''}
       ${acciones}</li>`;
   }
@@ -147,7 +158,30 @@ export function crearRutasUI({ esc, ajustes }) {
   function pintar() {
     const lista = $('#lista-rutas');
     if (!lista) return;
+    pintados.clear();
     lista.innerHTML = rutas.length ? rutas.map(rutaHtml).join('') : '<li class="nota">Aún no tienes rutas. Crea la primera con «Nueva ruta».</li>';
+    for (const id of mapas.keys()) if (!rutas.some((r) => r.id === id)) mapas.delete(id);
+    for (const hueco of lista.querySelectorAll('[data-mapa-de]')) if (abiertos.has(`${hueco.dataset.mapaDe}:mapa`)) ponerMapa(hueco);
+  }
+
+  // El mapa de una ruta, con cada tramo de su color. Se crea la primera vez
+  // que se abre (con la caja ya visible, para que sepa su tamaño) y después
+  // se mueve a la tarjeta nueva en cada repintado: no se pierde ni el zoom
+  // ni lo que se haya movido.
+  function ponerMapa(hueco) {
+    const id = hueco.dataset.mapaDe;
+    const ruta = rutas.find((x) => x.id === id);
+    if (!ruta) return;
+    let m = mapas.get(id);
+    if (m) hueco.replaceWith(m.caja);
+    else {
+      const { width, height } = hueco.getBoundingClientRect();
+      const c = centroDe(ruta.puntos);
+      const mapa = crearMapa(hueco, { lat: c.lat, lon: c.lon, z: zoomParaVer(ruta.puntos, width, height), alMarcar: () => mapa.quitarMarca() });
+      m = { caja: hueco, mapa };
+      mapas.set(id, m);
+    }
+    m.mapa.ponerRuta(ruta.puntos, true, trozosRuta(ruta, pintados.get(id)));
   }
 
   /** Al abrir la pestaña (o volver a ella): pide lo que falte o haya caducado. */
@@ -274,6 +308,7 @@ export function crearRutasUI({ esc, ajustes }) {
     const nueva = crearRuta({ nombre: $('#ruta-nombre').value, puntos: dibujo, velocidad: Number($('#ruta-velocidad').value), fuente, paradas: dibujo.map((p) => p.nombre) });
     if (editando) {
       nueva.id = editando;
+      mapas.delete(editando);
       rutas = rutas.map((r) => (r.id === editando ? nueva : r));
       elegida.delete(editando);
     } else rutas = [nueva, ...rutas];
@@ -327,6 +362,19 @@ export function crearRutasUI({ esc, ajustes }) {
     });
     $('#ruta-fichero').addEventListener('change', (e) => importar(e.target.files[0]));
     $('#ruta-velocidad').addEventListener('change', pintarDibujo);
+    // toggle no sube por el árbol: se escucha en la fase de captura.
+    $('#lista-rutas').addEventListener(
+      'toggle',
+      (e) => {
+        const clave = e.target.dataset?.plegar;
+        if (!clave) return;
+        if (e.target.open) abiertos.add(clave);
+        else abiertos.delete(clave);
+        const hueco = e.target.open && e.target.querySelector('[data-mapa-de]');
+        if (hueco) ponerMapa(hueco);
+      },
+      true,
+    );
     $('#lista-rutas').addEventListener('change', (e) => {
       const s = e.target.closest('[data-ruta-hora]');
       if (!s) return;

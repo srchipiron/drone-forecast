@@ -1408,6 +1408,22 @@ try {
     await tarjeta.locator('[data-ruta-hora]').selectOption(tarde);
     assert.match(await tarjeta.locator('.ruta-veredicto').getAttribute('class'), /\b(no|precaucion)\b/);
     assert.match(await tarjeta.locator('.ruta-veredicto').textContent(), /lluvia/i);
+    // En el mapa, cada tramo con su color: saliendo a las 13 UTC, toda la ruta con lluvia.
+    await tarjeta.locator('details[data-plegar$=":mapa"] > summary').click();
+    const trozos = tarjeta.locator('.mapa-ruta-tarjeta .ruta-trozo');
+    await trozos.first().waitFor({ state: 'attached' });
+    const clasesTarde = await trozos.evaluateAll((xs) => xs.map((x) => x.getAttribute('class')));
+    assert.ok(clasesTarde.length >= 1 && clasesTarde.every((c) => /t-(no|precaucion)/.test(c)), clasesTarde.join(', '));
+    assert.equal(await tarjeta.locator('.mapa-ruta-tarjeta .ruta-borde').count(), 1, 'con su borde claro debajo');
+    assert.equal(await tarjeta.locator('.mapa-ruta-tarjeta .ruta-extremo').count(), 2, 'solo salida y llegada marcadas');
+    assert.match(await tarjeta.locator('.mapa-ruta-tarjeta .ruta-trozo').first().getAttribute('d'), /^M[\d.-]+ [\d.-]+L/);
+    // Al elegir la mejor salida de la mañana, el mismo mapa (no uno nuevo) se pone en verde.
+    await tarjeta.locator('.mapa-ruta-tarjeta').evaluate((x) => (x.dataset.marcaPrueba = '1'));
+    await salidas.nth(1).click();
+    assert.ok(await tarjeta.locator('details[data-plegar$=":mapa"]').evaluate((x) => x.open), 'el mapa sigue abierto tras repintar');
+    assert.equal(await tarjeta.locator('.mapa-ruta-tarjeta').getAttribute('data-marca-prueba'), '1', 'es el mismo mapa, con su zoom');
+    const clasesManana = await tarjeta.locator('.mapa-ruta-tarjeta .ruta-trozo').evaluateAll((xs) => xs.map((x) => x.getAttribute('class')));
+    assert.deepEqual(clasesManana, ['ruta-trozo t-ok'], 'saliendo por la mañana, toda la ruta en verde');
     assert.equal(await pm.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:rutas')).length), 1);
 
     // Al recargar sigue en moto y con su ruta.

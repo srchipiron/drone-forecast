@@ -91,3 +91,27 @@ test('mejor salida de cada día: evita la lluvia y prefiere el día', () => {
   assert.ok(manana.mejor.tramos.every((t) => t.estado === 'ok'), horaLocal(manana.mejor.salida));
   assert.ok(manana.salidas.some((s) => s.estado !== 'ok'), 'y alguna salida de ese día sí pilla lluvia o noche');
 });
+
+test('trozosRuta: la línea, cortada donde cambia el tiempo y sin huecos', async () => {
+  const { crearRuta, trozosRuta } = await import('../src/motor/ruta.js');
+  const { distanciaKm } = await import('../src/motor/traza.js');
+  // Dos paradas a mano, en línea recta (unos 33 km de línea; ×1,3 por carretera).
+  const ruta = crearRuta({ puntos: [{ lat: 40, lon: -3.7 }, { lat: 40.3, lon: -3.7 }], fuente: 'mapa' });
+  const total = distanciaKm(ruta.puntos[0], ruta.puntos[1]) * 1.3;
+  const r = { tramos: [0, 1, 2, 3].map((i) => ({ km: (total * i) / 3, estado: ['ok', 'ok', 'no', 'precaucion'][i] })) };
+  const t = trozosRuta(ruta, r);
+  assert.deepEqual(t.map((x) => x.estado), ['ok', 'no', 'precaucion'], 'los seguidos del mismo estado van juntos');
+  // Cortes a mitad de camino entre puntos (en ⅙, ½ y ⅚; el de ⅙ separa dos verdes): al 50 % y al 83,3 %.
+  assert.ok(Math.abs(t[0].puntos.at(-1).lat - (40 + 0.3 * 3 / 6)) < 1e-6, `primer corte ${t[0].puntos.at(-1).lat}`);
+  assert.ok(Math.abs(t[1].puntos.at(-1).lat - (40 + 0.3 * 5 / 6)) < 1e-6, `segundo corte ${t[1].puntos.at(-1).lat}`);
+  for (let i = 1; i < t.length; i++) assert.deepEqual(t[i].puntos[0], t[i - 1].puntos.at(-1), 'sin huecos entre trozos');
+  assert.deepEqual(t[0].puntos[0], { lat: 40, lon: -3.7 });
+  assert.deepEqual(t.at(-1).puntos.at(-1), { lat: 40.3, lon: -3.7 });
+  // Una traza importada (sin rodeo): con muchos puntos, cada uno en su trozo.
+  const gpx = crearRuta({ puntos: Array.from({ length: 11 }, (_, k) => ({ lat: 40 + k * 0.01, lon: -3.7 })), fuente: 'fichero' });
+  const tg = trozosRuta(gpx, { tramos: [{ km: 0, estado: 'no' }, { km: 11.1, estado: 'ok' }] });
+  assert.deepEqual(tg.map((x) => x.estado), ['no', 'ok']);
+  assert.equal(tg[0].puntos.length + tg[1].puntos.length, 11 + 2, 'los 11 puntos más el corte, repetido en los dos');
+  // Sin previsión: la línea entera, en gris.
+  assert.deepEqual(trozosRuta(gpx, null).map((x) => x.estado), ['sin-dato']);
+});

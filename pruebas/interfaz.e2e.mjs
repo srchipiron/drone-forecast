@@ -42,7 +42,11 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const raiz = process.cwd();
 const ahora = Date.now();
 // 24 h antes de ahora: así el día de hoy sale entero a cualquier hora.
-const inicio = Math.floor(ahora / 3600000) * 3600000 - 24 * 3600000;
+// 23 h antes de ahora (no 24): con 168 horas, así llegan siempre hasta la
+// medianoche del sexto día. Con 24, en la primera hora tras la medianoche de
+// Madrid acababan a las 23:00 del quinto y faltaba un día (la prueba fallaba
+// solo a esa hora).
+const inicio = Math.floor(ahora / 3600000) * 3600000 - 23 * 3600000;
 
 function meteo() {
   const t = Array.from({ length: 168 }, (_, k) => inicio / 1000 + k * 3600);
@@ -73,7 +77,7 @@ const { chromium } = cargarPlaywright();
 const navegador = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {});
 const errores = [];
 try {
-  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', colorScheme: process.env.ESQUEMA === 'oscuro' ? 'dark' : 'light' });
+  const ctx = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block', colorScheme: process.env.ESQUEMA === 'oscuro' ? 'dark' : 'light' });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errores.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errores.push(m.text()));
@@ -1101,7 +1105,7 @@ try {
   // Despliegue sin órbitas (CelesTrak no deja entrar a GitHub): el móvil las
   // pide él mismo, las guarda y, si CelesTrak cae, tira de las guardadas.
   gnssVacio = true;
-  const ctx2 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const ctx2 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx2.addInitScript(() => {
     if (!localStorage.getItem('drone-forecast:lugar'))
       localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: '', lat: 40.3057, lon: -3.7329 }));
@@ -1129,7 +1133,7 @@ try {
   gnssVacio = false;
 
   // Ubicación permitida: el botón pone «Mi ubicación» y descarga su previsión.
-  const ctx3 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 40.3057, longitude: -3.7329 } });
+  const ctx3 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 40.3057, longitude: -3.7329 } });
   const p3 = await ctx3.newPage();
   p3.on('pageerror', (e) => errores.push(e.message));
   for (const r of ['https://api.open-meteo.com/**', 'https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await p3.route(r, (x) => x.fulfill({ json: r.includes('open-meteo') ? meteo() : [] }));
@@ -1141,7 +1145,7 @@ try {
   await p3.locator('#zonas .zonas-resumen.ok').filter({ hasText: 'No consta en ninguna zona UAS' }).waitFor();
 
   // Carrera: la previsión del lugar anterior llega tarde y no pisa la del nuevo.
-  const ctx4 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const ctx4 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx4.addInitScript(() => {
     if (!localStorage.getItem('drone-forecast:lugar'))
       localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Lento', zona: '', lat: 40.3, lon: -3.7 }));
@@ -1171,7 +1175,7 @@ try {
   // altura» que tras un fallo se descargaba sin fin, y sin cobertura un
   // reintento por minuto que además cerraba la gráfica abierta.
   {
-    const ctxA = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const ctxA = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     const pA = await ctxA.newPage();
     pA.on('pageerror', (e) => errores.push(e.message));
     let sinRed = false;
@@ -1224,7 +1228,7 @@ try {
 
   // Previsión caducada (sin cobertura y con lo guardado de hace días): no se
   // enseña una hora vieja como si fuera «ahora».
-  const ctx5 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const ctx5 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx5.addInitScript(() => {
     localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Viejo', zona: '', lat: 40.3, lon: -3.7 }));
   });
@@ -1243,7 +1247,7 @@ try {
   // El instalador de verdad (sin bloquear): con Periodic Background Sync se
   // registra el de tipo módulo, guarda la app para abrir sin red y, al
   // despertar, avisa de la ventana verde de mañana en un favorito.
-  const ctx6 = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx6 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 } });
   await ctx6.grantPermissions(['notifications'], { origin: url.replace(/\/$/, '') });
   const tranquilo = () => {
     const m = meteo();
@@ -1296,7 +1300,7 @@ try {
   // Activado en otro móvil (una copia importada): aquí no está registrado, así
   // que se apaga y se dice, en vez de enseñarlo activo sin que avise nunca.
   {
-    const ctx7 = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+    const ctx7 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 } });
     await ctx7.grantPermissions(['notifications'], { origin: url.replace(/\/$/, '') });
     await ctx7.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
     for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await ctx7.route(r, (x) => x.fulfill({ json: [] }));
@@ -1339,7 +1343,7 @@ try {
 
   // ---------- Modo moto ----------
   {
-    const ctxM = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const ctxM = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     const enaireM = [];
     const variosM = [];
     const consensoM = [];

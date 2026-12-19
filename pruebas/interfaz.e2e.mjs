@@ -162,7 +162,7 @@ try {
   // Accesibilidad (lo que encontró axe-core): un h1 para orientarse, la barra
   // de pestañas como zona de navegación y el aria-checked solo en los botones del modo.
   assert.equal(await page.locator('h1').count(), 1);
-  assert.equal(await page.locator('nav[aria-label="Secciones"] > [role="tablist"] [role="tab"]').count(), 4);
+  assert.equal(await page.locator('nav[aria-label="Secciones"] > [role="tablist"] [role="tab"]:visible').count(), 4, 'en dron, cuatro pestañas');
   assert.deepEqual(await page.locator('[aria-checked]').evaluateAll((xs) => xs.map((x) => x.dataset.modo)), ['recreativo', 'profesional']);
   assert.match(await page.textContent('#ahora .ventana-hoy strong'), /^Ninguna en [78] días$/, 'sin nada volable en la semana, lo dice');
   // Y cada día sin ventana dice por qué, en una palabra (también al lector de pantalla).
@@ -1334,6 +1334,113 @@ try {
   assert.ok(await p6.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'la página ya la controla el instalador');
   await p6.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
   await p6.locator('#actualizar').filter({ hasText: 'Hay una versión nueva' }).waitFor();
+
+  // ---------- Modo moto ----------
+  {
+    const ctxM = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const enaireM = [];
+    const variosM = [];
+    await ctxM.route('https://api.open-meteo.com/**', (x) => {
+      const lats = new URL(x.request().url()).searchParams.get('latitude').split(',');
+      if (lats.length === 1) return x.fulfill({ json: meteo() });
+      variosM.push(lats.length);
+      // A lo largo de la ruta: por la tarde (desde las 12 UTC) llueve fuerte en todos los puntos.
+      return x.fulfill({ json: lats.map(() => {
+        const m = meteo();
+        m.hourly.precipitation = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 5 : 0));
+        m.hourly.precipitation_probability = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 90 : 5));
+        m.hourly.weather_code = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 63 : 1));
+        return m;
+      }) });
+    });
+    await ctxM.route('https://servais.enaire.es/**', (x) => (enaireM.push(x.request().url()), x.fulfill({ json: { features: [] } })));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://tile.openstreetmap.org/**']) await ctxM.route(r, (x) => (r.includes('tile') ? x.abort() : x.fulfill({ json: [] })));
+    await ctxM.addInitScript(() => {
+      if (sessionStorage.getItem('moto-iniciado')) return;
+      sessionStorage.setItem('moto-iniciado', '1');
+      localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: 'Madrid', lat: 40.3, lon: -3.73 }));
+      localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ uso: 'moto', moto: { velocidad: 80 } }));
+    });
+    const pm = await ctxM.newPage();
+    pm.on('pageerror', (e) => errores.push(e.message));
+    await pm.goto(url);
+    await pm.locator('#ahora .cartel').waitFor();
+    // La app entera cambia de cara: título, color, pestañas y textos.
+    assert.equal(await pm.evaluate(() => document.documentElement.dataset.uso), 'moto');
+    assert.equal(await pm.title(), 'Moto Forecast');
+    assert.ok(await pm.locator('#pestana-rutas').isVisible(), 'en moto está la pestaña Rutas');
+    for (const sel of ['#pestana-trabajos', '#pestana-diario', '#zonas', '#planes', '#checklist', '.perfil:not(.perfil-moto)']) assert.ok(await pm.locator(sel).first().isHidden(), `${sel} no se ve en moto`);
+    assert.ok(await pm.locator('.perfil-moto').isVisible());
+    assert.equal(await pm.inputValue('#moto-velocidad'), '80');
+    assert.match(await pm.textContent('#ahora .grande'), /^(Buen momento para rodar|Rueda con precaución|Mejor no salir)$/);
+    assert.match(await pm.textContent('#ahora .cuando'), /en moto a 80 km\/h$/);
+    assert.equal(await pm.locator('#ahora [data-accion="volado"], #ahora [data-accion="planificar"], #ahora .zonas-fila').count(), 0, 'nada de dron en el cartel');
+    // Los factores son los de la moto, sin satélites ni Kp.
+    const nombres = await pm.locator('#ahora .condicion .c-nombre').allTextContents();
+    assert.ok(nombres.includes('Hielo en la carretera') && nombres.includes('Frío en marcha'), nombres.join(', '));
+    assert.ok(!nombres.some((n) => /Satélites|Kp|Techo/.test(n)), nombres.join(', '));
+    assert.deepEqual(await pm.locator('#horas thead th').allTextContents().then((t) => t.slice(2)), ['Viento', 'Racha', '°C', 'Lluvia', 'Cielo']);
+    assert.equal(enaireM.length, 0, 'en moto no se consulta ENAIRE');
+
+    // Una ruta importada de un GPX: Getafe → Toledo, unos 60 km.
+    await pm.click('#pestana-rutas');
+    assert.match(await pm.textContent('#lista-rutas'), /Aún no tienes rutas/);
+    await pm.click('[data-accion="nueva-ruta"]');
+    await pm.fill('#ruta-nombre', 'A Toledo');
+    const trk = Array.from({ length: 21 }, (_, k) => `<trkpt lat="${(40.3 - k * 0.022).toFixed(4)}" lon="${(-3.73 - k * 0.0145).toFixed(4)}"/>`).join('');
+    await pm.setInputFiles('#ruta-fichero', { name: 'toledo.gpx', mimeType: 'application/gpx+xml', buffer: Buffer.from(`<?xml version="1.0"?><gpx><trk><trkseg>${trk}</trkseg></trk></gpx>`) });
+    await pm.locator('#ruta-resumen').filter({ hasText: /km/ }).waitFor();
+    await pm.click('#form-ruta button[type="submit"]');
+    const tarjeta = pm.locator('#lista-rutas .ruta');
+    await tarjeta.locator('.ruta-veredicto').waitFor();
+    assert.equal(await tarjeta.locator('h3').textContent(), 'A Toledo');
+    assert.match(await tarjeta.locator('.ruta-datos').textContent(), /^\d+ km · .* a 80 km\/h con paradas$/);
+    assert.ok(variosM.length >= 1 && variosM[0] >= 2, 'el tiempo de varios puntos de la ruta en una sola descarga');
+    // La mejor salida de cada día esquiva la lluvia de la tarde: sale y llega por la mañana.
+    const salidas = tarjeta.locator('[data-ruta-salida]');
+    assert.ok((await salidas.count()) >= 5, 'una mejor salida por día');
+    const ms = Number(await salidas.nth(1).getAttribute('data-ms'));
+    assert.ok(new Date(ms).getUTCHours() < 12, `mañana sale a las ${new Date(ms).toISOString()}`);
+    await salidas.nth(1).click();
+    assert.match(await tarjeta.locator('.ruta-veredicto strong').textContent(), /^✓ Saliendo el .*: Buen momento$/);
+    // Saliendo a las 13 UTC, todo el camino con lluvia fuerte.
+    const tarde = await tarjeta.locator('[data-ruta-hora] option').evaluateAll((os) => os.map((o) => o.value).find((v) => v && new Date(Number(v)).getUTCHours() === 13));
+    await tarjeta.locator('[data-ruta-hora]').selectOption(tarde);
+    assert.match(await tarjeta.locator('.ruta-veredicto').getAttribute('class'), /\b(no|precaucion)\b/);
+    assert.match(await tarjeta.locator('.ruta-veredicto').textContent(), /lluvia/i);
+    assert.equal(await pm.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:rutas')).length), 1);
+
+    // Al recargar sigue en moto y con su ruta.
+    await pm.reload();
+    await pm.locator('#ahora .cartel').waitFor();
+    assert.equal(await pm.title(), 'Moto Forecast');
+    await pm.click('#pestana-rutas');
+    await pm.locator('#lista-rutas .ruta .ruta-veredicto').waitFor();
+
+    // De vuelta a dron: vuelve todo lo del dron y se consulta ENAIRE.
+    await pm.click('#pestana-ajustes');
+    await pm.selectOption('#aj-uso', 'dron');
+    assert.equal(await pm.title(), 'Drone Forecast');
+    assert.ok(await pm.locator('#pestana-rutas').isHidden());
+    assert.ok(await pm.locator('#pestana-trabajos').isVisible());
+    await pm.click('#pestana-prevision');
+    assert.match(await pm.textContent('#ahora .grande'), /^(Se puede volar|Con precaución|No vueles)$/);
+    assert.equal(await pm.locator('#ahora [data-accion="volado"]').count(), 1);
+    await pm.waitForFunction(() => document.querySelector('#zonas') && !document.querySelector('#zonas').hidden);
+    assert.ok(enaireM.length > 0, 'en dron sí se consulta ENAIRE');
+    // Y otra vez a moto desde Ajustes, estando en una pestaña que en moto no existe.
+    await pm.click('#pestana-trabajos');
+    await pm.click('#pestana-ajustes');
+    await pm.click('#pestana-diario');
+    await pm.evaluate(() => {
+      const s = document.querySelector('#aj-uso');
+      s.value = 'moto';
+      s.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.ok(await pm.locator('#vista-prevision').isVisible(), 'desde Diario salta a Previsión');
+    assert.equal(await pm.locator('#vista-diario').isHidden(), true);
+    await ctxM.close();
+  }
 
   if (process.env.CAPTURA) await page.screenshot({ path: process.env.CAPTURA, fullPage: true });
   assert.equal(errores.length, 0, errores.join('\n'));

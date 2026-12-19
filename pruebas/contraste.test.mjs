@@ -69,3 +69,18 @@ test('modo al sol: todo el texto pasa 7:1 (AAA) y los símbolos 4,5:1', () => {
   for (const [a, b] of SIMBOLOS) assert.ok(contraste(sol[a], sol[b]) >= 4.5, `${a} sobre ${b}`);
   assert.equal(sol.texto, '#000000');
 });
+
+test('modo moto: su color de acento y de botón pasan 4,5:1 en claro, oscuro y al sol', () => {
+  const bloque = (cab) => {
+    const i = css.indexOf(cab);
+    assert.ok(i >= 0, `no está ${cab}`);
+    return Object.fromEntries([...css.slice(i, css.indexOf('}', i)).matchAll(/--([\w-]+):\s*(#[0-9a-f]{6})\b/gi)].map((m) => [m[1], m[2]]));
+  };
+  for (const [cab, base] of [[':root[data-uso="moto"] {', claro], [':root[data-uso="moto"][data-theme="dark"] {', oscuro], [':root[data-uso="moto"][data-theme="sol"] {', sol]]) {
+    const t = { ...base, ...bloque(cab) };
+    for (const [a, b] of [['acento', 'tarjeta'], ['acento', 'tarjeta-2'], ['acento', 'fondo'], ['sobre-boton', 'boton']]) {
+      const c = contraste(t[a], t[b]);
+      assert.ok(c >= 4.5, `${cab} ${a} (${t[a]}) sobre ${b} (${t[b]}): ${c.toFixed(2)}:1`);
+    }
+  }
+});

@@ -14,6 +14,10 @@ import { mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
 import { rachaEnAltura, vientoEnAltura } from './viento.js';
 
 export const AJUSTES_INICIALES = {
+  // Para qué se usa la app: volar un dron o ir en moto (semáforo y pantallas distintos).
+  uso: 'dron',
+  // Modo moto: la velocidad a la que sueles ir (frío de la marcha y horas de paso en una ruta).
+  moto: { velocidad: 90 },
   modo: 'recreativo',
   dron: 'mini5pro',
   personalizado: { maxViento: 10, tempMin: -10, tempMax: 40, ip: null },
@@ -38,6 +42,7 @@ export const AJUSTES_INICIALES = {
 export function normalizarAjustes(a = {}) {
   const r = { ...AJUSTES_INICIALES, ...a };
   r.personalizado = { ...AJUSTES_INICIALES.personalizado, ...(a.personalizado ?? {}) };
+  r.moto = { ...AJUSTES_INICIALES.moto, ...(a.moto && typeof a.moto === 'object' ? a.moto : {}) };
   const acotar = (v, min, max, def) => (Number.isFinite(Number(v)) ? Math.min(max, Math.max(min, Number(v))) : def);
   r.altitud = acotar(r.altitud, 2, 500, 120);
   r.margenViento = acotar(r.margenViento, 30, 100, 70);
@@ -54,6 +59,8 @@ export function normalizarAjustes(a = {}) {
   if (r.personalizado.tempMin >= r.personalizado.tempMax)
     [r.personalizado.tempMin, r.personalizado.tempMax] = [r.personalizado.tempMax, r.personalizado.tempMin];
   if (!['recreativo', 'profesional'].includes(r.modo)) r.modo = 'recreativo';
+  if (!['dron', 'moto'].includes(r.uso)) r.uso = 'dron';
+  r.moto.velocidad = Math.round(acotar(r.moto.velocidad, 30, 130, 90));
   // Categoría abierta: 120 m como mucho. En profesional se deja hasta 180.
   r.altitud = Math.min(r.altitud, r.modo === 'profesional' ? 180 : 120);
   r.mision = misionActiva(r).id;
@@ -106,18 +113,21 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
   const dron = dronPorId(aj.dron, aj.personalizado);
   const mision = misionActiva(aj);
   const ctx = { ajustes: aj, dron, mision };
-  const sats = antiguedadDias(satelites, ahora) <= 30 ? satelites : [];
-  const alturaKm = ((meteo.elevacion ?? 0) + aj.altitud) / 1000;
+  const moto = aj.uso === 'moto';
+  // En moto no hay altura de vuelo ni satélites: el viento que cuenta es el de 10 m.
+  const altitud = moto ? 10 : aj.altitud;
+  const sats = !moto && antiguedadDias(satelites, ahora) <= 30 ? satelites : [];
+  const alturaKm = ((meteo.elevacion ?? 0) + altitud) / 1000;
 
   const horas = meteo.horas.map((base, k, todas) => {
-    const viento = vientoEnAltura(base.niveles, aj.altitud);
+    const viento = vientoEnAltura(base.niveles, altitud);
     const h = {
       ...base,
       viento10: base.niveles[10],
       vientoAlt: viento.valor,
       estimado: viento.estimado,
       rachaAlt: rachaEnAltura(base.racha10, base.niveles[10], viento.valor),
-      dirAlt: aj.altitud >= 60 && Number.isFinite(base.dir120) ? base.dir120 : base.dir10,
+      dirAlt: altitud >= 60 && Number.isFinite(base.dir120) ? base.dir120 : base.dir10,
       solElev: posicionSol(base.ms + 1800000, lugar.lat, lugar.lon).elevacion,
       techo: techoNubes(base.temp, base.td),
       radiacionPanel: irradianciaPanel({
@@ -166,7 +176,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
   const actual = horas.find((h) => ahora >= h.ms && ahora < h.ms + 3600000) ?? null;
   // La hora de ahora, con cada uno de los otros drones del piloto: el mismo
   // juicio (evaluarHora) con otro dron en el contexto.
-  const otrosDrones = actual
+  const otrosDrones = actual && !moto
     ? aj.misDrones
         .filter((id) => id !== aj.dron)
         .map((id) => {
@@ -177,7 +187,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
     : [];
   // La mejor ventana de cada día con cada uno de los otros drones del piloto
   // («Mis drones»): el mismo juicio de cada hora con otro dron en el contexto.
-  const ventanasDrones = aj.misDrones
+  const ventanasDrones = (moto ? [] : aj.misDrones)
     .filter((id) => id !== aj.dron)
     .map((id) => {
       const d = dronPorId(id, aj.personalizado);

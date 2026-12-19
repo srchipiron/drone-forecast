@@ -60,3 +60,13 @@ test('copia: un fichero que no es una copia, o manipulado, no mete nada raro', (
   assert.deepEqual([malo.datos.pantalla, malo.datos.aviso], ['auto', false]);
   assert.equal('extra' in malo.datos, false);
 });
+
+test('copia: las rutas en moto viajan, validadas', async () => {
+  const { crearRuta } = await import('../src/motor/ruta.js');
+  const ruta = crearRuta({ nombre: 'Costa', puntos: [{ lat: 36.84, lon: -2.46 }, { lat: 36.75, lon: -2.1 }] }, AHORA);
+  const r = leerCopia(crearCopia({ ...datos, rutas: [ruta, { id: 'x\nmalo', puntos: [] }], ajustes: { uso: 'moto', moto: { velocidad: 80 } } }, { ahora: AHORA }), AHORA);
+  assert.deepEqual(r.datos.rutas, [ruta]);
+  assert.equal(r.datos.ajustes.uso, 'moto');
+  assert.equal(r.datos.ajustes.moto.velocidad, 80);
+  assert.match(r.resumen, /, 1 ruta en moto$/);
+});

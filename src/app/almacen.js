@@ -44,6 +44,9 @@ export const almacen = {
   planes: () => leer('planes', []),
   guardarPlanes: (l) => escribir('planes', l),
   trabajos: () => leer('trabajos', []),
+  // Rutas en moto (modo moto).
+  rutas: () => leer('rutas', []),
+  guardarRutas: (l) => escribir('rutas', l),
   // La última versión de la que se enseñaron las novedades.
   versionVista: () => leer('version-vista', null),
   guardarVersionVista: (v) => escribir('version-vista', v),
@@ -64,6 +67,7 @@ export const almacen = {
     diario: leer('diario', []),
     planes: leer('planes', []),
     trabajos: leer('trabajos', []),
+    rutas: leer('rutas', []),
     pantalla: leer('pantalla', 'auto'),
     aviso: leer('aviso', false) === true,
   }),
@@ -76,6 +80,7 @@ export const almacen = {
       escribir('diario', d.diario),
       escribir('planes', d.planes),
       escribir('trabajos', d.trabajos),
+      escribir('rutas', d.rutas ?? []),
       escribir('pantalla', d.pantalla),
       escribir('aviso', d.aviso),
     ].every(Boolean),

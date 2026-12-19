@@ -34,7 +34,7 @@
     <h1 class="visualmente-oculto">Drone Forecast: ¿se puede volar?</h1>
     <!-- Previsión: lo que se mira antes de cada vuelo -->
     <div id="vista-prevision" class="vista" role="tabpanel" aria-labelledby="pestana-prevision">
-      <section class="perfil" aria-label="Tu vuelo">
+      <section class="perfil" aria-label="Tu vuelo" data-solo="dron">
         <div class="modo" role="radiogroup" aria-label="Modo de uso">
           <button type="button" role="radio" data-modo="recreativo">Recreativo</button>
           <button type="button" role="radio" data-modo="profesional">Profesional</button>
@@ -47,16 +47,23 @@
         <p id="desc-mision" class="nota"></p>
       </section>
 
+      <section class="perfil perfil-moto" aria-label="Tu moto" data-solo="moto">
+        <div class="selectores">
+          <label class="selector"><span>Velocidad de crucero</span><select id="moto-velocidad"></select></label>
+        </div>
+        <p class="nota">Para el frío de la marcha y para saber a qué hora pasas por cada sitio de tus rutas.</p>
+      </section>
+
       <section id="aviso" class="aviso" hidden></section>
       <section id="aviso-novedades" class="novedades-aviso" hidden></section>
       <section id="ahora" class="tarjeta veredicto"></section>
-      <section id="planes" class="tarjeta" aria-labelledby="titulo-planes" hidden></section>
+      <section id="planes" class="tarjeta" aria-labelledby="titulo-planes" hidden data-solo="dron"></section>
       <p id="anuncio" class="visualmente-oculto" aria-live="polite"></p>
       <section id="dias" class="dias" aria-label="Mejor ventana de cada día"></section>
-      <section id="dias-drones" class="tarjeta dias-drones" aria-labelledby="titulo-dias-drones" hidden></section>
+      <section id="dias-drones" class="tarjeta dias-drones" aria-labelledby="titulo-dias-drones" hidden data-solo="dron"></section>
       <section id="horas" class="tarjeta horas"></section>
-      <section id="zonas" class="tarjeta zonas-uas" aria-labelledby="titulo-zonas" hidden></section>
-      <section id="checklist" class="tarjeta checklist" hidden></section>
+      <section id="zonas" class="tarjeta zonas-uas" aria-labelledby="titulo-zonas" hidden data-solo="dron"></section>
+      <section id="checklist" class="tarjeta checklist" hidden data-solo="dron"></section>
     </div>
 
     <!-- Trabajos: encargos con permiso, organizados según la previsión -->
@@ -67,6 +74,16 @@
         <ul id="lista-trabajos" class="lista-trabajos"></ul>
         <p id="anuncio-trabajos" class="nota" aria-live="polite"></p>
         <div class="acciones"><button type="button" data-accion="nuevo-trabajo">Nuevo trabajo</button></div>
+      </section>
+    </div>
+
+    <!-- Rutas en moto (modo moto) -->
+    <div id="vista-rutas" class="vista" role="tabpanel" aria-labelledby="pestana-rutas" hidden>
+      <section id="rutas" class="tarjeta" aria-labelledby="titulo-rutas">
+        <h2 id="titulo-rutas">Rutas</h2>
+        <p class="nota">Marca tu ruta (en el mapa, buscando sitios o con un GPX de tu app de rutas): la app mira el tiempo a lo largo del camino, en la hora a la que pasarás por cada sitio, y te dice a qué hora salir.</p>
+        <ul id="lista-rutas" class="lista-rutas"></ul>
+        <div class="acciones"><button type="button" data-accion="nueva-ruta">Nueva ruta</button></div>
       </section>
     </div>
 
@@ -83,6 +100,12 @@
       <section id="ajustes" class="tarjeta">
         <h2>Ajustes</h2>
         <div class="rejilla-ajustes">
+          <label>Uso de la app
+            <select id="aj-uso">
+              <option value="dron">Dron</option>
+              <option value="moto">Moto (rutas y semáforo para rodar)</option>
+            </select>
+          </label>
           <label>Pantalla
             <select id="aj-pantalla">
               <option value="auto">Automática (la del móvil)</option>
@@ -98,23 +121,23 @@
               <option value="kn">nudos</option>
             </select>
           </label>
-          <label>Viento cómodo (% del límite del dron)
+          <label data-solo="dron">Viento cómodo (% del límite del dron)
             <input id="aj-margen" type="number" min="30" max="100" step="5" inputmode="numeric">
           </label>
-          <label>Satélites mínimos
+          <label data-solo="dron">Satélites mínimos
             <input id="aj-sats" type="number" min="4" max="40" inputmode="numeric">
           </label>
-          <label>Kp máximo
+          <label data-solo="dron">Kp máximo
             <input id="aj-kp" type="number" min="1" max="9" inputmode="numeric">
           </label>
-          <label class="casilla"><input id="aj-noche" type="checkbox"> Permitir vuelo nocturno</label>
-          <label id="campo-interior">Temperatura interior (termografía)
+          <label class="casilla" data-solo="dron"><input id="aj-noche" type="checkbox"> Permitir vuelo nocturno</label>
+          <label id="campo-interior" data-solo="dron">Temperatura interior (termografía)
             <input id="aj-interior" type="number" min="5" max="35" inputmode="numeric">
           </label>
-          <label id="campo-panel-inclinacion">Inclinación de los paneles (°, 0 = planos)
+          <label id="campo-panel-inclinacion" data-solo="dron">Inclinación de los paneles (°, 0 = planos)
             <input id="aj-panel-inclinacion" type="number" min="0" max="90" inputmode="numeric">
           </label>
-          <label id="campo-panel-orientacion">Hacia dónde miran los paneles
+          <label id="campo-panel-orientacion" data-solo="dron">Hacia dónde miran los paneles
             <select id="aj-panel-orientacion">
               <option value="180">Sur</option>
               <option value="135">Sudeste</option>
@@ -125,13 +148,13 @@
             </select>
           </label>
         </div>
-        <fieldset id="mis-drones">
+        <fieldset id="mis-drones" data-solo="dron">
           <legend>Mis drones</legend>
           <p class="nota">Los que tienes: el cartel dirá si ahora se puede volar con cada uno.</p>
           <ul id="lista-mis-drones" class="lista-mis-drones" aria-label="Tus drones"></ul>
           <select id="mi-dron-nuevo" aria-label="Añadir un dron a «Mis drones»"></select>
         </fieldset>
-        <fieldset id="dron-personalizado">
+        <fieldset id="dron-personalizado" data-solo="dron">
           <legend>Dron personalizado</legend>
           <label>Viento máximo (m/s) <input id="pz-viento" type="number" min="2" max="30" step="0.1" inputmode="decimal"></label>
           <label>Temperatura mínima (°C) <input id="pz-tmin" type="number" min="-40" max="20" inputmode="numeric"></label>
@@ -156,7 +179,7 @@
         <div class="acciones"><button id="btn-instalar" type="button">Instalar Drone Forecast</button></div>
       </section>
 
-      <section id="avisos" class="tarjeta" hidden>
+      <section id="avisos" class="tarjeta" hidden data-solo="dron">
         <h2>Aviso de ventana</h2>
         <label class="casilla"><input id="aj-aviso" type="checkbox"> Avisarme cuando mañana haya una ventana verde en un favorito</label>
         <p id="estado-aviso" class="nota" aria-live="polite"></p>
@@ -165,9 +188,10 @@
 
       <footer class="tarjeta pie">
         <h2>Sobre los datos</h2>
-        <p><a href="https://drones.enaire.es/" target="_blank" rel="noopener noreferrer">Consulta las zonas geográficas UAS en ENAIRE Drones</a> antes de cada vuelo.</p>
+        <p data-solo="dron"><a href="https://drones.enaire.es/" target="_blank" rel="noopener noreferrer">Consulta las zonas geográficas UAS en ENAIRE Drones</a> antes de cada vuelo.</p>
+        <p class="nota" data-solo="moto">Orientativo: el estado de la carretera, las obras y los cortes míralos en la DGT. La decisión de salir es tuya.</p>
         <p id="fuentes" class="nota"></p>
-        <p class="nota">Orientativo: la decisión y la responsabilidad del vuelo son del piloto. <button type="button" class="enlace" data-accion="privacidad">Privacidad y aviso legal</button></p>
+        <p class="nota"><span data-solo="dron">Orientativo: la decisión y la responsabilidad del vuelo son del piloto.</span> <button type="button" class="enlace" data-accion="privacidad">Privacidad y aviso legal</button></p>
         <p class="nota">Drone Forecast <button id="btn-novedades" type="button" class="enlace" data-accion="novedades"><span id="version"></span> · Novedades</button></p>
         <div class="acciones"><button id="btn-diagnostico" type="button">Diagnóstico</button></div>
       </footer>
@@ -185,11 +209,15 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h3l3-8 4 16 3-8h5"/></svg>
       <span>Previsión</span>
     </button>
-    <button id="pestana-trabajos" type="button" role="tab" data-vista="trabajos" aria-controls="vista-trabajos">
+    <button id="pestana-rutas" type="button" role="tab" data-vista="rutas" aria-controls="vista-rutas" data-solo="moto">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/></svg>
+      <span>Rutas</span>
+    </button>
+    <button id="pestana-trabajos" type="button" role="tab" data-vista="trabajos" aria-controls="vista-trabajos" data-solo="dron">
       <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12h18"/></svg>
       <span>Trabajos</span>
     </button>
-    <button id="pestana-diario" type="button" role="tab" data-vista="diario" aria-controls="vista-diario">
+    <button id="pestana-diario" type="button" role="tab" data-vista="diario" aria-controls="vista-diario" data-solo="dron">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3Z"/><path d="M5 17a3 3 0 0 1 3-3h11M9 8h6"/></svg>
       <span>Diario</span>
     </button>
@@ -321,6 +349,34 @@
       <p id="trab-dron" class="nota"></p>
       <p id="trab-error" class="error-form" role="alert"></p>
       <div class="acciones"><button type="submit">Guardar y organizar</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-ruta" aria-labelledby="titulo-ruta">
+    <form id="form-ruta" class="form-plan" novalidate>
+      <div class="dlg-cabecera">
+        <h2 id="titulo-ruta">Nueva ruta</h2>
+        <button type="button" class="icono" data-accion="cerrar-ruta" aria-label="Cerrar">✕</button>
+      </div>
+      <label>Nombre <input id="ruta-nombre" type="text" maxlength="80" placeholder="Costa de Almería, puertos de la sierra…"></label>
+      <p class="nota">Añade las paradas en orden: salida, pasos y llegada. Búscalas, tócalas en el mapa o importa el GPX de tu app de rutas (Calimoto, Kurviger, Google Earth…).</p>
+      <div class="buscar-trabajo">
+        <input id="ruta-buscar" type="search" enterkeyhint="search" placeholder="Pueblo, sitio o coordenadas" aria-label="Buscar una parada de la ruta">
+        <button type="button" data-accion="ruta-buscar">Buscar</button>
+        <button type="button" class="icono" data-accion="ruta-gps" aria-label="Añadir mi ubicación"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg></button>
+      </div>
+      <ul id="ruta-resultados" class="lista-lugares" aria-live="polite"></ul>
+      <div id="ruta-mapa" class="mapa mapa-trabajo" role="application" aria-label="Mapa: arrastra para moverte y toca para añadir una parada"></div>
+      <ol id="ruta-paradas" class="ruta-paradas"></ol>
+      <p id="ruta-resumen" class="nota" aria-live="polite"></p>
+      <div class="acciones-dibujo">
+        <button type="button" class="enlace" data-accion="ruta-deshacer">Quitar la última</button>
+        <button type="button" class="enlace" data-accion="ruta-vaciar">Borrar todo</button>
+        <label class="enlace boton-fichero">Importar GPX / KML / KMZ<input id="ruta-fichero" type="file" accept=".gpx,.kml,.kmz,application/gpx+xml,application/vnd.google-earth.kml+xml,application/vnd.google-earth.kmz"></label>
+      </div>
+      <label>Velocidad media <select id="ruta-velocidad"></select></label>
+      <p id="ruta-error" class="error-form" role="alert"></p>
+      <div class="acciones"><button type="submit">Guardar ruta</button></div>
     </form>
   </dialog>
 

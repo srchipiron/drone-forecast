@@ -35,6 +35,47 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.51.0 · 19-12-2026
+
+- **Moto Forecast en su propio enlace: `/moto`.** Abre la app ya en modo
+  moto (…/drone-forecast/moto/). Si la instalas desde ahí, sale en el móvil
+  como **Moto Forecast**, con su icono de moto, y abre siempre en moto.
+- **Mejor previsión para rodar:**
+  - **Helada de esta noche.** Hasta 6 h después de la última hora bajo cero
+    avisa de placas en umbrías y puentes, aunque el aire ya esté a 8 °C.
+  - **Niebla que el modelo no ve.** Con el aire casi saturado, sin viento y
+    el sol bajo, avisa de «posible niebla» (la de los valles al amanecer).
+  - **El asfalto tarda en secarse.** Tras 1 mm o más de lluvia, de noche,
+    con frío o con el aire húmedo, sigue «mojado» unas horas más.
+  - **Sol de cara en tus rutas.** Con el sol a menos de 15° del horizonte y
+    delante de ti, el tramo pasa a «precaución» (salvo con el cielo cubierto
+    o niebla).
+  - **Viento de costado más claro.** Solo dice «de cara» o «a favor» si
+    casi no cruza; si no, dice por qué lado te da y con cuánta fuerza.
+- **Rutas al día.** Con la pestaña abierta, la previsión se descarga sola
+  cada 30 min, y «si sales ahora» y la mejor salida se rehacen cada 10 min.
+  La mejor salida ya no puede ser una hora que ha pasado, y la pestaña va
+  más rápida con varias rutas.
+- **Un toque suelto ya no borra un GPX importado** al editar la ruta: para
+  marcar a mano, «Vaciar» antes.
+- **En moto, la mejor ventana de un día de lluvia es de día**, no de
+  madrugada.
+- **En moto, nada del dron:** el diálogo del lugar y su mapa no hablan de
+  vuelo ni consultan ENAIRE, y la app ya no descarga el Kp, las órbitas ni
+  el consenso de modelos (menos datos móviles). Al volver al dron, se piden.
+
+## 0.50.0 · 19-12-2026
+
+- **Viento de costado en tus rutas.** En una ruta la app sabe hacia dónde
+  vas en cada tramo, y lo que saca la moto del carril es el viento que te da
+  de lado, no el de cara. Ahora cada tramo mira la parte de las rachas que
+  cruza tu marcha: desde 39 km/h de costado pide precaución, y desde 62 km/h
+  dice «mejor no salir» (escala Beaufort: viento fuerte y temporal). Así,
+  una misma racha puede ser verde en el tramo en que te da de cara y naranja
+  en el siguiente, al girar. Se ve en el mapa y en «Tramo a tramo», que
+  ahora dice de dónde te da el viento: de cara, a favor o de costado por la
+  izquierda o la derecha.
+
 ## 0.49.0 · 19-12-2026
 
 - **Tus rutas en el mapa, por colores.** En cada ruta, «Ver en el mapa»

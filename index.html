@@ -230,7 +230,7 @@
 
   <dialog id="dlg-lugar" aria-labelledby="titulo-lugar">
     <form method="dialog" class="dlg-cabecera">
-      <h2 id="titulo-lugar">Lugar de vuelo</h2>
+      <h2 id="titulo-lugar"><span data-solo="dron">Lugar de vuelo</span><span data-solo="moto">Lugar</span></h2>
       <button class="icono" value="cerrar" aria-label="Cerrar">✕</button>
     </form>
     <form id="form-buscar" class="buscar">
@@ -254,7 +254,7 @@
         <input id="mapa-nubes-hora" type="range" min="0" max="47" value="0" aria-label="Hora del mapa de nubes" disabled>
         <p id="mapa-nubes-texto" class="nota" aria-live="polite"></p>
       </div>
-      <p class="leyenda-mapa nota"><span><span class="muestra n3"></span>Prohibido</span> <span><span class="muestra n2"></span>Autorización</span> <span><span class="muestra n1"></span>Condiciones</span> <span><span class="muestra sin-efecto"></span>No te afecta a tu altura</span></p>
+      <p class="leyenda-mapa nota" data-solo="dron"><span><span class="muestra n3"></span>Prohibido</span> <span><span class="muestra n2"></span>Autorización</span> <span><span class="muestra n1"></span>Condiciones</span> <span><span class="muestra sin-efecto"></span>No te afecta a tu altura</span></p>
       <p id="punto-mapa" class="nota">Toca el mapa donde vas a volar.</p>
       <ul id="punto-zonas" class="punto-zonas" hidden></ul>
       <div class="acciones"><button id="btn-usar-punto" type="button" disabled>Usar este punto</button></div>

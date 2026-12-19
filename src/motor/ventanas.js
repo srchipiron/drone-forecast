@@ -6,7 +6,7 @@ function tramos(horas, aceptable) {
   const salida = [];
   let actual = null;
   for (const h of horas) {
-    if (aceptable(h.estado)) {
+    if (aceptable(h)) {
       if (actual && h.ms - actual.ultima <= 3600000) {
         actual.ultima = h.ms;
         actual.horas++;
@@ -25,10 +25,19 @@ function masLarga(lista) {
   return mejor;
 }
 
-export function mejorVentana(horas) {
-  const verde = masLarga(tramos(horas, (e) => e === 'ok'));
+const conLuz = (h) => !h.factores?.some((f) => f.id === 'luz' && f.estado !== 'ok');
+
+/**
+ * @param {Array<{ms: number, estado: string, factores?: object[]}>} horas
+ * @param {{deDia?: boolean}} [op]  deDia (moto): la ventana en ámbar, mejor de
+ *   día. En moto la noche es ámbar, no rojo, y si no, un día de lluvia tendría
+ *   de «mejor ventana» las 24 h, con la madrugada incluida.
+ */
+export function mejorVentana(horas, { deDia = false } = {}) {
+  const verde = masLarga(tramos(horas, (h) => h.estado === 'ok'));
   if (verde) return { inicio: verde.inicio, fin: verde.ultima + 3600000, horas: verde.horas, estado: 'ok' };
-  const ambar = masLarga(tramos(horas, (e) => e === 'ok' || e === 'precaucion'));
+  const ambarDeDia = deDia ? masLarga(tramos(horas, (h) => (h.estado === 'ok' || h.estado === 'precaucion') && conLuz(h))) : null;
+  const ambar = ambarDeDia ?? masLarga(tramos(horas, (h) => h.estado === 'ok' || h.estado === 'precaucion'));
   if (ambar) return { inicio: ambar.inicio, fin: ambar.ultima + 3600000, horas: ambar.horas, estado: 'precaucion' };
   return null;
 }
@@ -58,6 +67,8 @@ const CORTO = {
   asfalto: 'hielo',
   frio: 'frío',
   calor: 'calor',
+  lateral: 'costado',
+  'sol-cara': 'sol de cara',
   visibilidad: 'visibilidad',
   techo: 'nubes bajas', // en dos líneas
   satelites: 'satélites',

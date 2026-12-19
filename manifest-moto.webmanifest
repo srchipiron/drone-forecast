@@ -1,0 +1,18 @@
+{
+  "id": "./?uso=moto",
+  "name": "Moto Forecast",
+  "short_name": "Moto Forecast",
+  "description": "¿Hace día de moto? Viento de costado, lluvia, hielo, frío de la marcha y tus rutas con la mejor hora de salida.",
+  "lang": "es",
+  "start_url": "./?uso=moto",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1f1d",
+  "theme_color": "#0d6e62",
+  "icons": [
+    { "src": "icons/moto-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/moto-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/moto-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/moto.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

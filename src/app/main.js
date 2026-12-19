@@ -169,7 +169,7 @@ async function descargar() {
   pintar();
   const { lat, lon } = estado.lugar;
   try {
-    const crudo = await cargarPrevision(lat, lon);
+    const crudo = await cargarPrevision(lat, lon, { conConsenso: !enMoto() });
     if (n !== estado.pedido) return;
     Object.assign(estado, leerDescarga(crudo), { descargado: Date.now(), desdeCache: false });
     almacen.guardarCache({ lat, lon, guardado: estado.descargado, ...crudo });
@@ -242,6 +242,11 @@ function cambiarAjustes(cambios) {
     aplicarUso();
     cargarEnaire();
     rutasUI.pintar();
+    // Al volver al dron: lo que en moto no se descargaba (Kp, órbitas, consenso).
+    if (!enMoto()) {
+      cargarDatosDron();
+      if (estado.lugar) descargar();
+    }
   }
   pintar();
 }
@@ -254,8 +259,23 @@ function aplicarUso() {
   document.documentElement.dataset.uso = uso;
   ESTADOS = uso === 'moto' ? ESTADOS_MOTO : ESTADOS_DRON;
   document.title = uso === 'moto' ? 'Moto Forecast' : 'Drone Forecast';
+  // Instalada desde el modo moto, la app es «Moto Forecast», con su icono
+  // y su color (manifest-moto.webmanifest abre siempre en moto).
+  $('link[rel="manifest"]')?.setAttribute('href', uso === 'moto' ? 'manifest-moto.webmanifest' : 'manifest.webmanifest');
+  $('link[rel="icon"]')?.setAttribute('href', uso === 'moto' ? 'icons/moto.svg' : 'icons/icono.svg');
+  $('link[rel="apple-touch-icon"]')?.setAttribute('href', uso === 'moto' ? 'icons/moto-192.png' : 'icons/icono-192.png');
   const h1 = document.querySelector('h1');
   if (h1) h1.textContent = uso === 'moto' ? 'Moto Forecast: ¿hace día de moto?' : 'Drone Forecast: ¿se puede volar?';
+  // El diálogo del lugar y su mapa, con las palabras de cada uso.
+  const moto = uso === 'moto';
+  $('#mapa')?.setAttribute('aria-label', moto ? 'Mapa: arrastra para moverte y toca el punto que quieras' : 'Mapa: arrastra para moverte y toca el punto de vuelo');
+  const capaVolar = $('#mapa-nubes-capa option[value="volar"]');
+  if (capaVolar) capaVolar.textContent = moto ? 'Dónde hace día de moto' : 'Dónde se puede volar';
+  const capaViento = $('#mapa-nubes-capa option[value="viento"]');
+  if (capaViento) capaViento.textContent = moto ? 'Viento' : 'Viento a tu altura';
+  if (!puntoMapa) $('#punto-mapa').textContent = moto ? 'Toca el mapa en el sitio que quieras mirar.' : 'Toca el mapa donde vas a volar.';
+  if (moto) $('#punto-zonas').hidden = true;
+  if (mapa) pintarFormasMapa();
   estado.ultimoVeredicto = null;
   if (!PESTANAS[uso].includes(estado.vista)) estado.vista = 'prevision';
 }
@@ -318,6 +338,8 @@ const ICONO_FACTOR = {
   asfalto: 'hielo',
   frio: 'termometro',
   calor: 'termometro',
+  lateral: 'viento',
+  'sol-cara': 'sol',
 };
 
 // Flecha hacia donde SOPLA el viento: la dirección meteorológica dice de dónde
@@ -541,7 +563,7 @@ function pintarDias(p) {
       const v = d.ventana;
       const e = v ? v.estado : 'no';
       // Compacto para que quepan cuatro por fila: «10–14 h» (las ventanas van por horas enteras).
-      const corta = v ? `${hora(v.inicio, p.zona).slice(0, 2)}–${hora(v.fin, p.zona).slice(0, 2).replace(/^00$/, '24')} h` : 'Sin vuelo';
+      const corta = v ? `${hora(v.inicio, p.zona).slice(0, 2)}–${hora(v.fin, p.zona).slice(0, 2).replace(/^00$/, '24')} h` : enMoto() ? 'No salir' : 'Sin vuelo';
       const larga = v ? `${hora(v.inicio, p.zona)}–${hora(v.fin, p.zona)}` : 'Sin ventana';
       const detalle = v ? `${larga}, ${v.horas} h${v.estado === 'precaucion' ? ' con precaución' : ''}` : `sin ventana${d.porQue ? ` por ${d.porQue}` : ''}`;
       return `<button type="button" class="dia ${e}${d.clave === estado.dia ? ' activo' : ''}" data-dia="${esc(d.clave)}" data-ventana="${esc(larga)}" aria-pressed="${d.clave === estado.dia}" aria-label="${esc(etiquetaDia(d.clave, k))}: ${esc(detalle)}">
@@ -1060,7 +1082,7 @@ function recargarTodo() {
   meteoPlanes.clear();
   descargar();
   cargarEnaire();
-  cargarKp().then((kp) => {
+  if (!enMoto()) cargarKp().then((kp) => {
     estado.kp = kp;
     estado.kpDescargado = Date.now();
     pintar();
@@ -1879,7 +1901,7 @@ async function compartir(boton) {
   if (!p || !estado.lugar) return;
   const texto = textoCompartir(p, estado.lugar, location.href.split(/[?#]/)[0]);
   try {
-    if (navigator.share) await navigator.share({ title: `Drone Forecast · ${estado.lugar.nombre}`, text: texto });
+    if (navigator.share) await navigator.share({ title: `${enMoto() ? 'Moto' : 'Drone'} Forecast · ${estado.lugar.nombre}`, text: texto });
     else {
       await navigator.clipboard.writeText(texto);
       boton.textContent = 'Copiado';
@@ -2217,6 +2239,12 @@ function claseForma(z, alt) {
 
 function pintarFormasMapa() {
   if (!mapa) return;
+  // En moto no hay zonas de vuelo en el mapa.
+  if (enMoto()) {
+    mapa.ponerFormas([]);
+    $('#zonas-mapa').textContent = '';
+    return;
+  }
   const alt = estado.ajustes.altitud;
   // Las que no te afectan, debajo; las más duras, encima.
   const orden = [...formasMapa.zonas].sort((a, b) => (aplica(b, alt, null) === 'no') - (aplica(a, alt, null) === 'no') || a.restriccion.nivel - b.restriccion.nivel);
@@ -2274,6 +2302,7 @@ function pintarPuntoMapa() {
 }
 
 async function verZonasMapa({ caja, zoom }) {
+  if (enMoto()) return pintarFormasMapa();
   if (zoom < ZOOM_ZONAS) {
     // Lo que estuviera en camino ya no sirve: que no llegue y pinte.
     formasMapa.pidiendo++;
@@ -2335,7 +2364,7 @@ function pintarNubesMapa() {
     const vs = fl.map((f) => f.viento);
     const rs = fl.map((f) => f.racha).filter(Number.isFinite);
     $('#mapa-nubes-texto').textContent = fl.length
-      ? `Viento a ${estado.ajustes.altitud} m · ${cuandoMapa(ms)}: de ${fmtViento(Math.min(...vs), u)} a ${fmtViento(Math.max(...vs), u)}${rs.length ? `, rachas hasta ${fmtViento(Math.max(...rs), u)}` : ''}. Las flechas apuntan hacia donde va el viento; el color, como el semáforo con tu dron.`
+      ? `Viento a ${enMoto() ? 10 : estado.ajustes.altitud} m · ${cuandoMapa(ms)}: de ${fmtViento(Math.min(...vs), u)} a ${fmtViento(Math.max(...vs), u)}${rs.length ? `, rachas hasta ${fmtViento(Math.max(...rs), u)}` : ''}. Las flechas apuntan hacia donde va el viento; el color, como el semáforo ${enMoto() ? 'de la moto' : 'con tu dron'}.`
       : `Sin previsión de viento para ${cuandoMapa(ms)}.`;
     return;
   }
@@ -2345,7 +2374,7 @@ function pintarNubesMapa() {
     const r = resumenVeredictos(celdas);
     const p = prevision();
     $('#mapa-nubes-texto').textContent = celdas.length
-      ? `Dónde se puede volar${p ? ` con tu ${p.dron.nombre} a ${p.ajustes.altitud} m` : ''} · ${cuandoMapa(ms)}: ${r.ok} en verde, ${r.precaucion} en ámbar, ${r.no} en rojo${r.masRojo ? ` (el rojo, sobre todo por ${r.masRojo.toLowerCase()})` : ''}. Por el tiempo; las zonas de ENAIRE van aparte.`
+      ? `${enMoto() ? 'Dónde hace día de moto' : `Dónde se puede volar${p ? ` con tu ${p.dron.nombre} a ${p.ajustes.altitud} m` : ''}`} · ${cuandoMapa(ms)}: ${r.ok} en verde, ${r.precaucion} en ámbar, ${r.no} en rojo${r.masRojo ? ` (el rojo, sobre todo por ${r.masRojo.toLowerCase()})` : ''}.${enMoto() ? '' : ' Por el tiempo; las zonas de ENAIRE van aparte.'}`
       : `Sin previsión para ${cuandoMapa(ms)}.`;
     return;
   }
@@ -2414,7 +2443,7 @@ function abrirMapa() {
       puntoMapa = p;
       $('#punto-mapa').textContent = `Punto: ${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`;
       $('#btn-usar-punto').disabled = false;
-      consultarPunto(p);
+      if (!enMoto()) consultarPunto(p);
     },
     alVer: (v) => {
       verZonasMapa(v);
@@ -2645,7 +2674,9 @@ function enlazar() {
     buscar($('#txt-buscar').value);
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && tocaDescargar()) descargar();
+    if (document.visibilityState !== 'visible') return;
+    if (tocaDescargar()) descargar();
+    if (estado.vista === 'rutas') rutasUI.mirar();
   });
   // Cada hora en punto cambia «ahora»: se repinta sin descargar.
   setInterval(tic, 60000);
@@ -2667,7 +2698,8 @@ function tic() {
   }
   if (document.visibilityState !== 'visible') return;
   if (tocaDescargar()) descargar();
-  if (Date.now() - (estado.kpDescargado ?? 0) > 3 * 3600000) {
+  if (estado.vista === 'rutas') rutasUI.tic();
+  if (!enMoto() && Date.now() - (estado.kpDescargado ?? 0) > 3 * 3600000) {
     estado.kpDescargado = Date.now();
     cargarKp().then((kp) => {
       estado.kp = kp;
@@ -2713,6 +2745,13 @@ function ponerPantalla(v) {
 }
 
 async function arrancar() {
+  // …/?uso=moto (o el enlace /moto/, o la app instalada de moto) abre en ese
+  // modo y lo deja elegido; sin el parámetro, el último que se eligió.
+  const usoPedido = new URLSearchParams(location.search).get('uso');
+  if ((usoPedido === 'moto' || usoPedido === 'dron') && usoPedido !== estado.ajustes.uso) {
+    estado.ajustes = normalizarAjustes({ ...estado.ajustes, uso: usoPedido });
+    almacen.guardarAjustes(estado.ajustes);
+  }
   ponerPantalla(almacen.pantalla());
   // Planes de antes de 0.29.1: se quedan con los ajustes de ahora (una vez).
   const migrados = fijarAjustesPlanes(almacen.planes(), estado.ajustes);
@@ -2746,7 +2785,16 @@ async function arrancar() {
     }
   }
   cargarEnaire();
-  const [kp, gnss] = await Promise.all([cargarKp(), cargarSatelites(), descargar()]);
+  await Promise.all([descargar(), cargarDatosDron()]);
+}
+
+// Kp y órbitas de satélites: solo para el dron. En moto no se descargan (datos
+// móviles); si se vuelve al dron, se piden entonces.
+let datosDronPedidos = false;
+async function cargarDatosDron() {
+  if (enMoto() || datosDronPedidos) return;
+  datosDronPedidos = true;
+  const [kp, gnss] = await Promise.all([cargarKp(), cargarSatelites()]);
   estado.kp = kp;
   estado.kpDescargado = Date.now();
   estado.gnss = gnss;

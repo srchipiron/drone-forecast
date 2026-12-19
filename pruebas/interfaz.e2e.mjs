@@ -42,7 +42,11 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const raiz = process.cwd();
 const ahora = Date.now();
 // 24 h antes de ahora: así el día de hoy sale entero a cualquier hora.
-const inicio = Math.floor(ahora / 3600000) * 3600000 - 24 * 3600000;
+// 23 h antes de ahora (no 24): con 168 horas, así llegan siempre hasta la
+// medianoche del sexto día. Con 24, en la primera hora tras la medianoche de
+// Madrid acababan a las 23:00 del quinto y faltaba un día (la prueba fallaba
+// solo a esa hora).
+const inicio = Math.floor(ahora / 3600000) * 3600000 - 23 * 3600000;
 
 function meteo() {
   const t = Array.from({ length: 168 }, (_, k) => inicio / 1000 + k * 3600);
@@ -56,8 +60,10 @@ const srv = createServer(async (req, res) => {
   const p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '');
   if (p === 'data/gnss.json') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(gnssVacio ? { satelites: [] } : gnss));
   try {
-    const cuerpo = await readFile(join(raiz, p || 'index.html'));
-    res.writeHead(200, { 'content-type': TIPOS[extname(p || 'index.html')] ?? 'application/octet-stream' }).end(cuerpo);
+    // Como GitHub Pages: una carpeta sirve su index.html.
+    const f = !p || p.endsWith('/') ? `${p}index.html` : p;
+    const cuerpo = await readFile(join(raiz, f));
+    res.writeHead(200, { 'content-type': TIPOS[extname(f)] ?? 'application/octet-stream' }).end(cuerpo);
   } catch {
     res.writeHead(404).end();
   }
@@ -71,7 +77,7 @@ const { chromium } = cargarPlaywright();
 const navegador = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {});
 const errores = [];
 try {
-  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', colorScheme: process.env.ESQUEMA === 'oscuro' ? 'dark' : 'light' });
+  const ctx = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block', colorScheme: process.env.ESQUEMA === 'oscuro' ? 'dark' : 'light' });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errores.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errores.push(m.text()));
@@ -1099,7 +1105,7 @@ try {
   // Despliegue sin órbitas (CelesTrak no deja entrar a GitHub): el móvil las
   // pide él mismo, las guarda y, si CelesTrak cae, tira de las guardadas.
   gnssVacio = true;
-  const ctx2 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const ctx2 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx2.addInitScript(() => {
     if (!localStorage.getItem('drone-forecast:lugar'))
       localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: '', lat: 40.3057, lon: -3.7329 }));
@@ -1127,7 +1133,7 @@ try {
   gnssVacio = false;
 
   // Ubicación permitida: el botón pone «Mi ubicación» y descarga su previsión.
-  const ctx3 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 40.3057, longitude: -3.7329 } });
+  const ctx3 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 40.3057, longitude: -3.7329 } });
   const p3 = await ctx3.newPage();
   p3.on('pageerror', (e) => errores.push(e.message));
   for (const r of ['https://api.open-meteo.com/**', 'https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await p3.route(r, (x) => x.fulfill({ json: r.includes('open-meteo') ? meteo() : [] }));
@@ -1139,7 +1145,7 @@ try {
   await p3.locator('#zonas .zonas-resumen.ok').filter({ hasText: 'No consta en ninguna zona UAS' }).waitFor();
 
   // Carrera: la previsión del lugar anterior llega tarde y no pisa la del nuevo.
-  const ctx4 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const ctx4 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx4.addInitScript(() => {
     if (!localStorage.getItem('drone-forecast:lugar'))
       localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Lento', zona: '', lat: 40.3, lon: -3.7 }));
@@ -1169,7 +1175,7 @@ try {
   // altura» que tras un fallo se descargaba sin fin, y sin cobertura un
   // reintento por minuto que además cerraba la gráfica abierta.
   {
-    const ctxA = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const ctxA = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     const pA = await ctxA.newPage();
     pA.on('pageerror', (e) => errores.push(e.message));
     let sinRed = false;
@@ -1222,7 +1228,7 @@ try {
 
   // Previsión caducada (sin cobertura y con lo guardado de hace días): no se
   // enseña una hora vieja como si fuera «ahora».
-  const ctx5 = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  const ctx5 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
   await ctx5.addInitScript(() => {
     localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Viejo', zona: '', lat: 40.3, lon: -3.7 }));
   });
@@ -1241,7 +1247,7 @@ try {
   // El instalador de verdad (sin bloquear): con Periodic Background Sync se
   // registra el de tipo módulo, guarda la app para abrir sin red y, al
   // despertar, avisa de la ventana verde de mañana en un favorito.
-  const ctx6 = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+  const ctx6 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 } });
   await ctx6.grantPermissions(['notifications'], { origin: url.replace(/\/$/, '') });
   const tranquilo = () => {
     const m = meteo();
@@ -1294,7 +1300,7 @@ try {
   // Activado en otro móvil (una copia importada): aquí no está registrado, así
   // que se apaga y se dice, en vez de enseñarlo activo sin que avise nunca.
   {
-    const ctx7 = await navegador.newContext({ viewport: { width: 390, height: 844 } });
+    const ctx7 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 } });
     await ctx7.grantPermissions(['notifications'], { origin: url.replace(/\/$/, '') });
     await ctx7.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
     for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await ctx7.route(r, (x) => x.fulfill({ json: [] }));
@@ -1337,34 +1343,51 @@ try {
 
   // ---------- Modo moto ----------
   {
-    const ctxM = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const ctxM = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     const enaireM = [];
     const variosM = [];
+    const consensoM = [];
+    const dronM = [];
     await ctxM.route('https://api.open-meteo.com/**', (x) => {
       const lats = new URL(x.request().url()).searchParams.get('latitude').split(',');
+      if (x.request().url().includes('models=')) consensoM.push(x.request().url());
       if (lats.length === 1) return x.fulfill({ json: meteo() });
       variosM.push(lats.length);
       // A lo largo de la ruta: por la tarde (desde las 12 UTC) llueve fuerte en todos los puntos.
       return x.fulfill({ json: lats.map(() => {
         const m = meteo();
-        m.hourly.precipitation = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 5 : 0));
-        m.hourly.precipitation_probability = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 90 : 5));
-        m.hourly.weather_code = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 63 : 1));
+        // Por la hora UTC, no por la posición en la lista: si no, la prueba
+        // depende de a qué hora se lance.
+        const tarde = (t) => new Date(t * 1000).getUTCHours() >= 12;
+        m.hourly.precipitation = m.hourly.time.map((t) => (tarde(t) ? 5 : 0));
+        m.hourly.precipitation_probability = m.hourly.time.map((t) => (tarde(t) ? 90 : 5));
+        m.hourly.weather_code = m.hourly.time.map((t) => (tarde(t) ? 63 : 1));
         return m;
       }) });
     });
     await ctxM.route('https://servais.enaire.es/**', (x) => (enaireM.push(x.request().url()), x.fulfill({ json: { features: [] } })));
-    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://tile.openstreetmap.org/**']) await ctxM.route(r, (x) => (r.includes('tile') ? x.abort() : x.fulfill({ json: [] })));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://tile.openstreetmap.org/**']) await ctxM.route(r, (x) => (r.includes('tile') ? x.abort() : (dronM.push(r), x.fulfill({ json: [] }))));
+    // Las órbitas de respaldo (data/gnss.json) también son solo del dron.
+    ctxM.on('request', (q) => q.url().includes('data/gnss.json') && dronM.push(q.url()));
     await ctxM.addInitScript(() => {
       if (sessionStorage.getItem('moto-iniciado')) return;
       sessionStorage.setItem('moto-iniciado', '1');
       localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: 'Madrid', lat: 40.3, lon: -3.73 }));
-      localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ uso: 'moto', moto: { velocidad: 80 } }));
+      localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ moto: { velocidad: 80 } }));
     });
     const pm = await ctxM.newPage();
     pm.on('pageerror', (e) => errores.push(e.message));
-    await pm.goto(url);
+    // El enlace /moto/ abre la app ya en moto, y lo deja elegido.
+    await pm.goto(`${url}moto/`);
+    await pm.waitForURL(/\?uso=moto$/);
     await pm.locator('#ahora .cartel').waitFor();
+    assert.equal(await pm.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:ajustes')).uso), 'moto');
+    assert.equal(await pm.getAttribute('link[rel="manifest"]', 'href'), 'manifest-moto.webmanifest', 'instalada desde aquí es Moto Forecast');
+    assert.equal(await pm.getAttribute('link[rel="icon"]', 'href'), 'icons/moto.svg');
+    const manifiesto = await pm.evaluate(async () => (await fetch('manifest-moto.webmanifest')).json());
+    assert.equal(manifiesto.start_url, './?uso=moto');
+    assert.equal(manifiesto.name, 'Moto Forecast');
+    for (const i of manifiesto.icons) assert.equal(await pm.evaluate(async (src) => (await fetch(src)).status, i.src), 200, i.src);
     // La app entera cambia de cara: título, color, pestañas y textos.
     assert.equal(await pm.evaluate(() => document.documentElement.dataset.uso), 'moto');
     assert.equal(await pm.title(), 'Moto Forecast');
@@ -1381,6 +1404,20 @@ try {
     assert.ok(!nombres.some((n) => /Satélites|Kp|Techo/.test(n)), nombres.join(', '));
     assert.deepEqual(await pm.locator('#horas thead th').allTextContents().then((t) => t.slice(2)), ['Viento', 'Racha', '°C', 'Lluvia', 'Cielo']);
     assert.equal(enaireM.length, 0, 'en moto no se consulta ENAIRE');
+    assert.equal(consensoM.length, 0, 'en moto no se pide el consenso de modelos');
+    assert.deepEqual(dronM, [], 'en moto no se descargan Kp ni órbitas');
+    // El diálogo del lugar habla de moto, y su mapa no consulta ENAIRE.
+    await pm.click('#btn-lugar');
+    assert.equal((await pm.locator('#titulo-lugar').innerText()).trim(), 'Lugar');
+    await pm.click('#btn-mapa');
+    assert.ok(await pm.locator('.leyenda-mapa').isHidden(), 'sin la leyenda de zonas UAS');
+    assert.match(await pm.textContent('#punto-mapa'), /sitio que quieras mirar/);
+    const cajaMapa = await pm.locator('#mapa').boundingBox();
+    await pm.mouse.click(cajaMapa.x + cajaMapa.width / 2, cajaMapa.y + cajaMapa.height / 2);
+    await pm.waitForTimeout(400);
+    assert.equal(enaireM.length, 0, 'tocar el mapa en moto no consulta ENAIRE');
+    assert.equal(await pm.locator('#btn-usar-punto').isDisabled(), false);
+    await pm.keyboard.press('Escape');
 
     // Una ruta importada de un GPX: Getafe → Toledo, unos 60 km.
     await pm.click('#pestana-rutas');
@@ -1424,6 +1461,8 @@ try {
     assert.equal(await tarjeta.locator('.mapa-ruta-tarjeta').getAttribute('data-marca-prueba'), '1', 'es el mismo mapa, con su zoom');
     const clasesManana = await tarjeta.locator('.mapa-ruta-tarjeta .ruta-trozo').evaluateAll((xs) => xs.map((x) => x.getAttribute('class')));
     assert.deepEqual(clasesManana, ['ruta-trozo t-ok'], 'saliendo por la mañana, toda la ruta en verde');
+    // Tramo a tramo, de dónde te da el viento: la ruta baja hacia el SSO y el viento es de levante.
+    assert.match(await tarjeta.locator('.ruta-tramos').textContent(), /viento \d+ km\/h de costado por la izquierda/);
     assert.equal(await pm.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:rutas')).length), 1);
 
     // Al recargar sigue en moto y con su ruta.
@@ -1444,6 +1483,10 @@ try {
     assert.equal(await pm.locator('#ahora [data-accion="volado"]').count(), 1);
     await pm.waitForFunction(() => document.querySelector('#zonas') && !document.querySelector('#zonas').hidden);
     assert.ok(enaireM.length > 0, 'en dron sí se consulta ENAIRE');
+    await pm.waitForFunction(() => true);
+    for (let i = 0; i < 40 && !consensoM.length; i++) await pm.waitForTimeout(100);
+    assert.ok(consensoM.length > 0, 'de vuelta al dron, se pide el consenso');
+    assert.ok(dronM.some((u) => u.includes('noaa')), 'y el Kp');
     // Y otra vez a moto desde Ajustes, estando en una pestaña que en moto no existe.
     await pm.click('#pestana-trabajos');
     await pm.click('#pestana-ajustes');

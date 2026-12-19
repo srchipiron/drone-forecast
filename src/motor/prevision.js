@@ -86,6 +86,13 @@ function claveDia(ms, zona) {
   return f.format(new Date(ms));
 }
 
+// Cuántas horas hace que el aire estuvo a 0 °C o menos (en las 12 previas);
+// null si no heló. El asfalto en sombra va horas por detrás del aire.
+function horasDesdeHelada(horas, k) {
+  for (let j = k - 1; j >= Math.max(0, k - 12); j--) if (Number.isFinite(horas[j].temp) && horas[j].temp <= 0) return k - j;
+  return null;
+}
+
 function sumaPrevia(horas, k, n) {
   let s = 0;
   let alguna = false;
@@ -145,6 +152,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
       sats: sats.length ? contarVisibles(sats, base.ms, lugar.lat, lugar.lon, alturaKm) : null,
       lluviaPrev3h: sumaPrevia(todas, k, 3),
       lluviaPrev6h: sumaPrevia(todas, k, 6),
+      horasDesdeHelada: horasDesdeHelada(todas, k),
       ...(consenso.get(base.ms) ?? { dispersion: null, modelos: 0 }),
     };
     // La peor racha de los modelos, llevada a la altura de vuelo como la
@@ -168,7 +176,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
     .map(([clave, hs]) => {
       // Para hoy, la ventana se busca desde la hora en curso: una pasada no sirve.
       const futuras = hs.filter((h) => h.ms + 3600000 > ahora);
-      const ventana = mejorVentana(futuras);
+      const ventana = mejorVentana(futuras, { deDia: moto });
       // Sin ventana, el porqué en una palabra para la tarjeta del día.
       return { clave, horas: hs, ventana, porQue: ventana ? null : porQueNo(futuras), sol: eventosSol(hs[0].ms, lugar.lat, lugar.lon) };
     });

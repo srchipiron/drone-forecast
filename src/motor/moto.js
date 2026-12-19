@@ -5,6 +5,7 @@
 // y lo que te deja ver (y que te vean).
 
 import { ENGELANTE, HUMEDAD_VISIBLE, NIEBLA, NIEVE, TORMENTA } from './codigos.js';
+import { posicionSol } from './astro.js';
 import { factor, peor } from './factores.js';
 import { fmtViento, puntoCardinal } from './unidades.js';
 
@@ -30,6 +31,29 @@ export const HIELO_AIRE = 3;
 // Con la equipación puesta el cuerpo se calienta rápido: 35 °C es el umbral
 // de aviso amarillo por calor de AEMET en buena parte del interior.
 export const CALOR = 35;
+// Tras una helada, el asfalto en sombra (umbrías, puentes, trincheras) sigue
+// helado horas después de que el aire pase de 0 °C: la DGT avisa de placas
+// «a primeras horas» tras noches de helada. Se cuentan 6 h desde la última
+// hora bajo cero: lo que tarda el sol de invierno en calentar las sombras.
+export const HELADA_RESIDUAL_H = 6;
+// Niebla de irradiación (la de los valles al amanecer): se forma con el aire
+// casi saturado (temperatura y punto de rocío a 1 °C o menos) y viento flojo
+// (menos de 3 m/s), de noche o con el sol aún bajo. Regla clásica de
+// predicción; el modelo, con celdas de varios km, la suele pasar por alto.
+export const NIEBLA_DIFERENCIA = 1;
+export const NIEBLA_VIENTO = 3;
+export const NIEBLA_SOL = 10;
+// Asfalto mojado tras la lluvia: con sol se seca en un par de horas; de
+// noche, con frío o con el aire húmedo apenas evapora (la evaporación va con
+// la radiación, la sequedad del aire y el viento). Con 1 mm o más en las 6 h
+// previas y alguna de esas, sigue mojado.
+export const SECADO_MM = 1;
+export const SECADO_FRIO = 10;
+// Sol de cara: con el sol a menos de 15° del horizonte y a menos de 25° de tu
+// rumbo, deslumbra (la visera y el parasol no lo tapan). La DGT lo señala
+// como causa de accidentes al amanecer y al atardecer.
+export const SOL_BAJO = 15;
+export const SOL_RUMBO = 25;
 
 /**
  * Sensación térmica con el viento de la marcha: la fórmula de Environment
@@ -85,7 +109,16 @@ function fLluvia(h) {
   if ((mm ?? 0) > 0.1 || (prob ?? 0) >= 40 || NIEVE.has(h.codigo))
     return factor('lluvia', 'Lluvia', 'precaucion', valor, 'Asfalto mojado: más distancia y frenada suave. Las primeras gotas tras días secos son las que más resbalan');
   if ((h.lluviaPrev3h ?? 0) > 0.2) return factor('lluvia', 'Lluvia', 'precaucion', valor, 'Ha llovido hace poco: el asfalto aún puede estar mojado');
+  if ((h.lluviaPrev6h ?? 0) >= SECADO_MM && secaDespacio(h))
+    return factor('lluvia', 'Lluvia', 'precaucion', `${valor} · ${h.lluviaPrev6h.toFixed(1)} mm en 6 h`, 'Ha llovido y apenas seca (sin sol, con frío o con el aire húmedo): el asfalto sigue mojado');
   return factor('lluvia', 'Lluvia', 'ok', valor);
+}
+
+function secaDespacio(h) {
+  const sinSol = Number.isFinite(h.solElev) && h.solElev < 0;
+  const frio = Number.isFinite(h.temp) && h.temp < SECADO_FRIO;
+  const saturado = Number.isFinite(h.temp) && Number.isFinite(h.td) && h.temp - h.td <= 2;
+  return sinSol || frio || saturado;
 }
 
 // Tormenta que el modelo no pinta: CAPE e índice de elevación (umbrales del
@@ -112,6 +145,9 @@ function fAsfalto(h) {
   if (t <= 0 && humedo) return factor('asfalto', 'Hielo en la carretera', 'no', valor, 'Bajo cero y con humedad: placas de hielo casi seguras');
   if (t <= HIELO_AIRE)
     return factor('asfalto', 'Hielo en la carretera', 'precaucion', valor, 'Puede haber placas de hielo en sombras, puentes y umbrías: sin inclinar en esas curvas');
+  const helo = h.horasDesdeHelada;
+  if (Number.isFinite(helo) && helo <= HELADA_RESIDUAL_H)
+    return factor('asfalto', 'Hielo en la carretera', 'precaucion', `${valor} · heló hace ${helo} h`, 'Ha helado esta noche: en umbrías y puentes el asfalto sigue helado aunque el aire ya no lo esté');
   return factor('asfalto', 'Hielo en la carretera', 'ok', valor);
 }
 
@@ -138,8 +174,15 @@ function fVisibilidad(h) {
   // Por debajo de 1 km es niebla (definición de la OMM).
   if (NIEBLA.has(h.codigo) || (m !== null && m < 1000))
     return factor('visibilidad', 'Visibilidad', 'precaucion', m === null ? 'Niebla' : `${(m / 1000).toFixed(1)} km`, 'Niebla: luces de cruce, más distancia y visera limpia');
+  if (nieblaProbable(h))
+    return factor('visibilidad', 'Visibilidad', 'precaucion', 'Posible niebla', 'Aire saturado y sin viento: se forman bancos de niebla en valles y riberas que el modelo no ve. Luces y más distancia');
   if (m === null) return factor('visibilidad', 'Visibilidad', 'sin-dato', '—');
   return factor('visibilidad', 'Visibilidad', 'ok', m >= 10000 ? '> 10 km' : `${(m / 1000).toFixed(1)} km`);
+}
+
+export function nieblaProbable(h) {
+  if (![h.temp, h.td, h.viento10, h.solElev].every(Number.isFinite)) return false;
+  return h.temp - h.td <= NIEBLA_DIFERENCIA && h.viento10 < NIEBLA_VIENTO && h.solElev < NIEBLA_SOL;
 }
 
 // De noche y al anochecer ves menos, te ven menos y es cuando más animales
@@ -155,4 +198,71 @@ function fLuz(h) {
 export function evaluarHoraMoto(h, ctx) {
   const factores = [fViento(h, ctx), fRachas(h, ctx), fLluvia(h), fTormenta(h), fAsfalto(h), fFrio(h, ctx), fCalor(h), fVisibilidad(h), fLuz(h)].filter(Boolean);
   return { factores, estado: peor(factores) };
+}
+
+// ---------- Viento según hacia dónde vas (rutas) ----------
+
+// En una ruta se sabe hacia dónde vas en cada punto, y lo que tira la moto
+// de su carril es el viento de COSTADO: la parte de la racha que cruza la
+// marcha. Se juzga con la escala Beaufort, como el viento medio: fuerza 6
+// («viento fuerte», 39 km/h) ya desplaza la moto de lado; fuerza 8
+// («temporal», 62 km/h) de costado no se puede compensar inclinando. De cara
+// o de cola, esa misma racha frena o empuja, pero no te saca del carril.
+// Es más estricto que el de las rachas sin rumbo (50 km/h) a propósito: aquí
+// se cuenta solo la parte que empuja de lado, que es la que te mueve de
+// carril; sin rumbo no se sabe por dónde te dará y se mira la racha entera.
+export const LATERAL_PRECAUCION = 39 / KMH;
+export const LATERAL_NO = 62 / KMH;
+
+/**
+ * De dónde te da el viento según tu rumbo.
+ * @param {number} desde  dirección meteorológica (de dónde viene), grados
+ * @param {number} rumbo  hacia dónde vas, grados
+ * @returns {{lado: 'cara'|'cola'|'derecha'|'izquierda', cruce: number}|null}  cruce: 0..1, la parte que cruza
+ */
+export function vientoRelativo(desde, rumbo) {
+  if (!Number.isFinite(desde) || !Number.isFinite(rumbo)) return null;
+  const rel = (((desde - rumbo) % 360) + 360) % 360;
+  const cruce = Math.abs(Math.sin((rel * Math.PI) / 180));
+  // «De cara» o «a favor» solo si casi no cruza (±20°: menos de un tercio de
+  // la racha empuja de lado); si no, se dice por qué lado te da.
+  const lado = rel <= 20 || rel >= 340 ? 'cara' : rel >= 160 && rel <= 200 ? 'cola' : rel < 180 ? 'derecha' : 'izquierda';
+  return { lado, cruce };
+}
+
+const TEXTO_LADO = { cara: 'de cara', cola: 'a favor', derecha: 'por la derecha', izquierda: 'por la izquierda' };
+
+/**
+ * El viento de costado de una hora yendo con este rumbo (solo en rutas).
+ * null si no se sabe el rumbo o el viento.
+ */
+export function fLateral(h, rumbo, unidades = 'kmh') {
+  const rel = vientoRelativo(h.dir10, rumbo);
+  const r = Number.isFinite(h.racha10) ? h.racha10 : h.viento10;
+  if (!rel || !Number.isFinite(r)) return null;
+  const lateral = r * rel.cruce;
+  const estado = lateral >= LATERAL_NO ? 'no' : lateral >= LATERAL_PRECAUCION ? 'precaucion' : 'ok';
+  const valor = rel.lado === 'cara' || rel.lado === 'cola' ? `${TEXTO_LADO[rel.lado]}` : `${fmtViento(lateral, unidades)} ${TEXTO_LADO[rel.lado]}`;
+  const detalle =
+    estado === 'no'
+      ? 'Rachas de costado de temporal en este tramo: te sacan del carril. Espera o busca otra carretera'
+      : estado === 'precaucion'
+        ? 'Rachas de costado: inclina un poco hacia el viento, ojo al salir de túneles, trincheras y al adelantar camiones'
+        : '';
+  return factor('lateral', 'Viento de costado', estado, valor, detalle);
+}
+
+/**
+ * El sol de cara al pasar por un punto de la ruta (solo en rutas: hace falta
+ * el rumbo). null si no se sabe el rumbo o el sol no deslumbra.
+ */
+export function fSolDeCara(ms, lat, lon, rumbo, h = null) {
+  if (!Number.isFinite(rumbo)) return null;
+  // Con el cielo cubierto o niebla no hay sol directo que deslumbre.
+  if (h && ((h.nubes ?? 0) >= 80 || NIEBLA.has(h.codigo) || (Number.isFinite(h.visibilidad) && h.visibilidad < 1000))) return null;
+  const sol = posicionSol(ms, lat, lon);
+  if (sol.elevacion < 0 || sol.elevacion > SOL_BAJO) return null;
+  const dif = Math.abs(((sol.azimut - rumbo + 540) % 360) - 180);
+  if (dif > SOL_RUMBO) return null;
+  return factor('sol-cara', 'Sol de cara', 'precaucion', `a ${Math.round(sol.elevacion)}° del horizonte`, 'El sol bajo te da de frente: deslumbra y a ti no te ven los que vienen detrás de él. Gafas de sol o visera ahumada y más distancia');
 }

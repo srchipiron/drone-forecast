@@ -17,8 +17,10 @@ async function pedir(url, ms = 15000, signal = null) {
   return r.json();
 }
 
-export async function cargarPrevision(lat, lon) {
-  const [base, consenso] = await Promise.allSettled([pedir(urlPrevision(lat, lon)), pedir(urlConsenso(lat, lon))]);
+// conConsenso: el de varios modelos solo lo usa el dron (dudas en el viento
+// en altura); en moto es una petición de más.
+export async function cargarPrevision(lat, lon, { conConsenso = true } = {}) {
+  const [base, consenso] = await Promise.allSettled([pedir(urlPrevision(lat, lon)), conConsenso ? pedir(urlConsenso(lat, lon)) : Promise.resolve(null)]);
   if (base.status === 'rejected') throw base.reason;
   return { meteo: base.value, consenso: consenso.status === 'fulfilled' ? consenso.value : null };
 }

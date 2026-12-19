@@ -143,3 +143,30 @@ test('rumbo de cada punto y viento de costado en el recorrido', () => {
   assert.equal(r.estado, 'precaucion');
   assert.deepEqual(r.motivos, ['Viento de costado']);
 });
+
+test('sol de cara en la ruta: en el tramo y a la hora en que pasas', async () => {
+  const { posicionSol } = await import('../src/motor/astro.js');
+  const tarde = Date.parse('2026-06-21T19:00:00Z');
+  const az = posicionSol(tarde, MADRID.lat, MADRID.lon).azimut;
+  // 20 km hacia el sol de la tarde.
+  const rad = (az * Math.PI) / 180;
+  const destino = { lat: MADRID.lat + (Math.cos(rad) * 20) / 111.2, lon: MADRID.lon + (Math.sin(rad) * 20) / (111.2 * Math.cos((MADRID.lat * Math.PI) / 180)) };
+  const ruta = crearRuta({ puntos: [MADRID, destino], fuente: 'fichero', velocidad: 60 }, AHORA);
+  const m = muestrasRuta(ruta);
+  const ps = previsiones(m);
+  const r = recorrido(ruta, m, ps, tarde);
+  assert.equal(r.tramos[0].estado, 'precaucion');
+  assert.ok(r.tramos[0].malos.some((f) => f.id === 'sol-cara'));
+  assert.ok(r.motivos.includes('Sol de cara'));
+  // La misma ruta a mediodía, en verde.
+  assert.equal(recorrido(ruta, m, ps, Date.parse('2026-06-21T11:00:00Z')).estado, 'ok');
+});
+
+test('mejor salida: nunca una hora que ya ha pasado', () => {
+  const r = aMano();
+  const m = muestrasRuta(r);
+  const dias = mejoresSalidas(r, m, previsiones(m), AHORA); // AHORA: 10:30
+  assert.ok(dias.length > 0);
+  for (const d of dias) for (const s of d.salidas) assert.ok(s.salida >= AHORA, `sale a las ${new Date(s.salida).toISOString()}`);
+  assert.equal(dias[0].salidas[0].salida, Math.ceil(AHORA / H) * H, 'la primera, la próxima en punto (11:00)');
+});

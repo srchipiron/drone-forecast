@@ -56,8 +56,10 @@ const srv = createServer(async (req, res) => {
   const p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '');
   if (p === 'data/gnss.json') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(gnssVacio ? { satelites: [] } : gnss));
   try {
-    const cuerpo = await readFile(join(raiz, p || 'index.html'));
-    res.writeHead(200, { 'content-type': TIPOS[extname(p || 'index.html')] ?? 'application/octet-stream' }).end(cuerpo);
+    // Como GitHub Pages: una carpeta sirve su index.html.
+    const f = !p || p.endsWith('/') ? `${p}index.html` : p;
+    const cuerpo = await readFile(join(raiz, f));
+    res.writeHead(200, { 'content-type': TIPOS[extname(f)] ?? 'application/octet-stream' }).end(cuerpo);
   } catch {
     res.writeHead(404).end();
   }
@@ -1340,31 +1342,48 @@ try {
     const ctxM = await navegador.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
     const enaireM = [];
     const variosM = [];
+    const consensoM = [];
+    const dronM = [];
     await ctxM.route('https://api.open-meteo.com/**', (x) => {
       const lats = new URL(x.request().url()).searchParams.get('latitude').split(',');
+      if (x.request().url().includes('models=')) consensoM.push(x.request().url());
       if (lats.length === 1) return x.fulfill({ json: meteo() });
       variosM.push(lats.length);
       // A lo largo de la ruta: por la tarde (desde las 12 UTC) llueve fuerte en todos los puntos.
       return x.fulfill({ json: lats.map(() => {
         const m = meteo();
-        m.hourly.precipitation = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 5 : 0));
-        m.hourly.precipitation_probability = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 90 : 5));
-        m.hourly.weather_code = m.hourly.time.map((_, k) => (k % 24 >= 12 ? 63 : 1));
+        // Por la hora UTC, no por la posición en la lista: si no, la prueba
+        // depende de a qué hora se lance.
+        const tarde = (t) => new Date(t * 1000).getUTCHours() >= 12;
+        m.hourly.precipitation = m.hourly.time.map((t) => (tarde(t) ? 5 : 0));
+        m.hourly.precipitation_probability = m.hourly.time.map((t) => (tarde(t) ? 90 : 5));
+        m.hourly.weather_code = m.hourly.time.map((t) => (tarde(t) ? 63 : 1));
         return m;
       }) });
     });
     await ctxM.route('https://servais.enaire.es/**', (x) => (enaireM.push(x.request().url()), x.fulfill({ json: { features: [] } })));
-    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://tile.openstreetmap.org/**']) await ctxM.route(r, (x) => (r.includes('tile') ? x.abort() : x.fulfill({ json: [] })));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://tile.openstreetmap.org/**']) await ctxM.route(r, (x) => (r.includes('tile') ? x.abort() : (dronM.push(r), x.fulfill({ json: [] }))));
+    // Las órbitas de respaldo (data/gnss.json) también son solo del dron.
+    ctxM.on('request', (q) => q.url().includes('data/gnss.json') && dronM.push(q.url()));
     await ctxM.addInitScript(() => {
       if (sessionStorage.getItem('moto-iniciado')) return;
       sessionStorage.setItem('moto-iniciado', '1');
       localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: 'Madrid', lat: 40.3, lon: -3.73 }));
-      localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ uso: 'moto', moto: { velocidad: 80 } }));
+      localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ moto: { velocidad: 80 } }));
     });
     const pm = await ctxM.newPage();
     pm.on('pageerror', (e) => errores.push(e.message));
-    await pm.goto(url);
+    // El enlace /moto/ abre la app ya en moto, y lo deja elegido.
+    await pm.goto(`${url}moto/`);
+    await pm.waitForURL(/\?uso=moto$/);
     await pm.locator('#ahora .cartel').waitFor();
+    assert.equal(await pm.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:ajustes')).uso), 'moto');
+    assert.equal(await pm.getAttribute('link[rel="manifest"]', 'href'), 'manifest-moto.webmanifest', 'instalada desde aquí es Moto Forecast');
+    assert.equal(await pm.getAttribute('link[rel="icon"]', 'href'), 'icons/moto.svg');
+    const manifiesto = await pm.evaluate(async () => (await fetch('manifest-moto.webmanifest')).json());
+    assert.equal(manifiesto.start_url, './?uso=moto');
+    assert.equal(manifiesto.name, 'Moto Forecast');
+    for (const i of manifiesto.icons) assert.equal(await pm.evaluate(async (src) => (await fetch(src)).status, i.src), 200, i.src);
     // La app entera cambia de cara: título, color, pestañas y textos.
     assert.equal(await pm.evaluate(() => document.documentElement.dataset.uso), 'moto');
     assert.equal(await pm.title(), 'Moto Forecast');
@@ -1381,6 +1400,20 @@ try {
     assert.ok(!nombres.some((n) => /Satélites|Kp|Techo/.test(n)), nombres.join(', '));
     assert.deepEqual(await pm.locator('#horas thead th').allTextContents().then((t) => t.slice(2)), ['Viento', 'Racha', '°C', 'Lluvia', 'Cielo']);
     assert.equal(enaireM.length, 0, 'en moto no se consulta ENAIRE');
+    assert.equal(consensoM.length, 0, 'en moto no se pide el consenso de modelos');
+    assert.deepEqual(dronM, [], 'en moto no se descargan Kp ni órbitas');
+    // El diálogo del lugar habla de moto, y su mapa no consulta ENAIRE.
+    await pm.click('#btn-lugar');
+    assert.equal((await pm.locator('#titulo-lugar').innerText()).trim(), 'Lugar');
+    await pm.click('#btn-mapa');
+    assert.ok(await pm.locator('.leyenda-mapa').isHidden(), 'sin la leyenda de zonas UAS');
+    assert.match(await pm.textContent('#punto-mapa'), /sitio que quieras mirar/);
+    const cajaMapa = await pm.locator('#mapa').boundingBox();
+    await pm.mouse.click(cajaMapa.x + cajaMapa.width / 2, cajaMapa.y + cajaMapa.height / 2);
+    await pm.waitForTimeout(400);
+    assert.equal(enaireM.length, 0, 'tocar el mapa en moto no consulta ENAIRE');
+    assert.equal(await pm.locator('#btn-usar-punto').isDisabled(), false);
+    await pm.keyboard.press('Escape');
 
     // Una ruta importada de un GPX: Getafe → Toledo, unos 60 km.
     await pm.click('#pestana-rutas');
@@ -1446,6 +1479,10 @@ try {
     assert.equal(await pm.locator('#ahora [data-accion="volado"]').count(), 1);
     await pm.waitForFunction(() => document.querySelector('#zonas') && !document.querySelector('#zonas').hidden);
     assert.ok(enaireM.length > 0, 'en dron sí se consulta ENAIRE');
+    await pm.waitForFunction(() => true);
+    for (let i = 0; i < 40 && !consensoM.length; i++) await pm.waitForTimeout(100);
+    assert.ok(consensoM.length > 0, 'de vuelta al dron, se pide el consenso');
+    assert.ok(dronM.some((u) => u.includes('noaa')), 'y el Kp');
     // Y otra vez a moto desde Ajustes, estando en una pestaña que en moto no existe.
     await pm.click('#pestana-trabajos');
     await pm.click('#pestana-ajustes');

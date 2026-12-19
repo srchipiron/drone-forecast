@@ -5,7 +5,7 @@
 // moto (el de construirPrevision con uso 'moto').
 
 import { distanciaKm, limpiarPuntos, longitudKm } from './traza.js';
-import { fLateral } from './moto.js';
+import { fLateral, fSolDeCara } from './moto.js';
 
 export const MAXIMO_RUTAS = 30;
 export const MAX_MUESTRAS_RUTA = 12;
@@ -149,12 +149,14 @@ export function recorrido(ruta, muestras, previsiones, salida) {
   const tramos = muestras.map((m, i) => {
     const ms = salida + horasHasta(m.km, ruta.velocidad) * HORA;
     const h = previsiones[i] ? horaEn(previsiones[i], ms) : null;
-    if (!h) return { km: m.km, ms, lat: m.lat, lon: m.lon, rumbo: m.rumbo ?? null, estado: 'sin-dato', hora: null, lateral: null, malos: [] };
-    // El semáforo de la hora, más el viento de costado según hacia dónde vas.
+    if (!h) return { km: m.km, ms, lat: m.lat, lon: m.lon, rumbo: m.rumbo ?? null, estado: 'sin-dato', hora: null, lateral: null, extras: [], malos: [] };
+    // El semáforo de la hora, más lo que depende de hacia dónde vas: el viento
+    // de costado y el sol de cara (este, en el minuto exacto en que pasas).
     const lateral = fLateral(h, m.rumbo, previsiones[i].ajustes?.unidades);
-    const factores = lateral ? [...h.factores, lateral] : h.factores;
-    const estado = lateral && GRAVEDAD[lateral.estado] > GRAVEDAD[h.estado] ? lateral.estado : h.estado;
-    return { km: m.km, ms, lat: m.lat, lon: m.lon, rumbo: m.rumbo ?? null, estado, hora: h, lateral, malos: factores.filter((f) => f.estado === estado && estado !== 'ok') };
+    const extras = [lateral, fSolDeCara(ms, m.lat, m.lon, m.rumbo, h)].filter(Boolean);
+    const factores = [...h.factores, ...extras];
+    const estado = extras.reduce((e, f) => (GRAVEDAD[f.estado] > GRAVEDAD[e] ? f.estado : e), h.estado);
+    return { km: m.km, ms, lat: m.lat, lon: m.lon, rumbo: m.rumbo ?? null, estado, hora: h, lateral, extras, malos: factores.filter((f) => f.estado === estado && estado !== 'ok') };
   });
   const completo = tramos.every((t) => t.hora);
   const peor = tramos.reduce((e, t) => (GRAVEDAD[t.estado] > GRAVEDAD[e] ? t.estado : e), 'ok');
@@ -176,7 +178,9 @@ function coste(r) {
 export function mejoresSalidas(ruta, muestras, previsiones, ahora = Date.now()) {
   const base = previsiones[0];
   if (!base) return [];
-  const desde = Math.floor(ahora / HORA) * HORA;
+  // Desde la próxima hora en punto: la de las 11:00 ya no vale a las 11:20
+  // (para salir ya está «si sales ahora»).
+  const desde = Math.ceil(ahora / HORA) * HORA;
   return base.dias
     .map((dia) => {
       const salidas = dia.horas

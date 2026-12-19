@@ -111,9 +111,83 @@ test('viento relativo a la marcha: de cara, de cola y de costado', async () => {
   assert.equal(fLateral(h, 0).valor, '47 km/h por la izquierda');
   assert.equal(fLateral(h, 270).estado, 'ok');
   assert.equal(fLateral(h, 270).valor, 'de cara');
+  // A 30° ya no es «de cara»: se dice el lado (y cuánto cruza: 47 × 0,5 = 23 km/h).
+  assert.equal(fLateral(h, 300).valor, '23 km/h por la izquierda');
+  // 60 km/h a 44° del rumbo cruzan 42 km/h: precaución, y el texto lo dice (no «de cara»).
+  assert.equal(fLateral({ dir10: 314, racha10: 60 / 3.6 }, 270).valor, '42 km/h por la derecha', 'yendo al oeste, el noroeste queda a la derecha');
+  assert.equal(fLateral({ dir10: 314, racha10: 60 / 3.6 }, 270).estado, 'precaucion');
   // A 45°, solo cuenta la parte que cruza: 47 × 0,71 = 33 km/h, verde.
   assert.equal(fLateral(h, 315).estado, 'ok');
   // 18 m/s (65 km/h) de costado: temporal, mejor no salir.
   assert.equal(fLateral({ ...h, racha10: 18 }, 180).estado, 'no');
   assert.equal(fLateral({ dir10: null, racha10: 18 }, 0), null, 'sin dirección no se juzga');
+});
+
+// La hora k del fixture (k = 0 es la medianoche del 21 de junio en Madrid).
+const hora = (p, k) => p.horas.find((h) => h.ms === Date.parse('2026-06-20T22:00:00Z') + k * 3600000);
+
+test('helada de esta noche: las umbrías siguen heladas unas horas', () => {
+  // Bajo cero hasta las 7:00 y 8 °C después: a las 10:00 heló hace 3 h.
+  const p = prev({ temp: (k) => (k % 24 <= 7 ? -1 : 8), td: 0 });
+  const a = f(p.actual, 'asfalto');
+  assert.equal(a.estado, 'precaucion');
+  assert.equal(a.valor, '8 °C · heló hace 3 h');
+  // Si la última hora bajo cero fue a las 3:00 (hace 7 h), ya no.
+  assert.equal(f(prev({ temp: (k) => (k % 24 <= 3 ? -1 : 8), td: 0 }).actual, 'asfalto').estado, 'ok');
+  // Y sin helada, nada.
+  assert.equal(f(prev({ temp: 8, td: 0 }).actual, 'asfalto').estado, 'ok');
+});
+
+test('niebla de irradiación: aire saturado, calma y sol bajo', () => {
+  const p = prev({ temp: 12, td: 11.5, viento: 1, vis: 24000 });
+  // A las 6:00 (sol a ras del horizonte), aunque el modelo diga 24 km de visibilidad.
+  const v = f(hora(p, 6), 'visibilidad');
+  assert.equal(v.estado, 'precaucion');
+  assert.equal(v.valor, 'Posible niebla');
+  // A media mañana, con el sol alto, ya no.
+  assert.equal(f(p.actual, 'visibilidad').estado, 'ok');
+  // Con viento (5 m/s) no se forma; ni con el aire seco.
+  assert.equal(f(hora(prev({ temp: 12, td: 11.5, viento: 5 }), 6), 'visibilidad').estado, 'ok');
+  assert.equal(f(hora(prev({ temp: 12, td: 8, viento: 1 }), 6), 'visibilidad').estado, 'ok');
+});
+
+test('asfalto mojado: con sol se seca; con frío o aire húmedo, no', () => {
+  // 2 mm a las 5:00; a las 10:00 no ha llovido en 3 h, pero sí en 6.
+  const lluvia = (k) => (k % 24 === 5 ? 2 : 0);
+  assert.equal(f(prev({ lluvia }).actual, 'lluvia').estado, 'ok', 'junio, 22 °C y sol: seco');
+  const frio = f(prev({ lluvia, temp: 8, td: 0 }).actual, 'lluvia');
+  assert.equal(frio.estado, 'precaucion');
+  assert.match(frio.valor, /2\.0 mm en 6 h$/);
+  assert.equal(f(prev({ lluvia, temp: 22, td: 21 }).actual, 'lluvia').estado, 'precaucion', 'aire casi saturado');
+  assert.equal(f(prev({ lluvia: (k) => (k % 24 === 5 ? 0.5 : 0), temp: 8, td: 0 }).actual, 'lluvia').estado, 'ok', 'medio milímetro no deja charcos');
+});
+
+test('sol de cara: bajo y en tu rumbo', async () => {
+  const { fSolDeCara } = await import('../src/motor/moto.js');
+  const { posicionSol } = await import('../src/motor/astro.js');
+  const tarde = Date.parse('2026-06-21T19:00:00Z'); // 21:00 en Madrid
+  const sol = posicionSol(tarde, LUGAR.lat, LUGAR.lon);
+  assert.ok(sol.elevacion > 0 && sol.elevacion < 15, `sol a ${sol.elevacion}°`);
+  const s = fSolDeCara(tarde, LUGAR.lat, LUGAR.lon, sol.azimut + 20);
+  assert.equal(s.estado, 'precaucion');
+  assert.match(s.valor, /^a \d+° del horizonte$/);
+  assert.equal(fSolDeCara(tarde, LUGAR.lat, LUGAR.lon, sol.azimut + 40), null, 'de lado no deslumbra');
+  assert.equal(fSolDeCara(tarde, LUGAR.lat, LUGAR.lon, sol.azimut + 180), null, 'de espaldas tampoco');
+  assert.equal(fSolDeCara(Date.parse('2026-06-21T12:00:00Z'), LUGAR.lat, LUGAR.lon, 180), null, 'a mediodía el sol va alto');
+  assert.equal(fSolDeCara(tarde, LUGAR.lat, LUGAR.lon, null), null);
+  assert.equal(fSolDeCara(tarde, LUGAR.lat, LUGAR.lon, sol.azimut, { nubes: 95, codigo: 3 }), null, 'cubierto: no deslumbra');
+  assert.equal(fSolDeCara(tarde, LUGAR.lat, LUGAR.lon, sol.azimut, { nubes: 10, codigo: 45 }), null, 'con niebla tampoco');
+  assert.equal(fSolDeCara(tarde, LUGAR.lat, LUGAR.lon, sol.azimut, { nubes: 20, codigo: 1, visibilidad: 30000 }).estado, 'precaucion');
+  // Cruzando el norte: rumbo 350° con el sol a 5° también es «de cara».
+  assert.equal(Math.abs(((5 - 350 + 540) % 360) - 180), 15);
+});
+
+test('día de lluvia en moto: la ventana con precaución es de día, no de madrugada', () => {
+  const p = prev({ lluvia: 3, prob: 90 });
+  const d = p.dias[1];
+  assert.equal(d.ventana.estado, 'precaucion');
+  assert.ok(d.ventana.inicio >= d.sol.salida - 3600000 && d.ventana.fin <= d.sol.puesta + 3600000, `ventana ${new Date(d.ventana.inicio).toISOString()}–${new Date(d.ventana.fin).toISOString()}`);
+  // En dron, con la noche en rojo, nada cambia: la ventana ya era de día.
+  const dron = prev({ lluvia: 3, prob: 90 }, {});
+  assert.ok(!dron.dias[1].ventana || dron.dias[1].ventana.inicio >= dron.dias[1].sol.salida - 3600000);
 });

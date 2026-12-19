@@ -61,8 +61,10 @@ export function crearRutasUI({ esc, ajustes }) {
     const clave = muestras.map((m) => `${m.lat},${m.lon}`).join(';');
     const d = datos.get(ruta.id);
     if (d && d.clave === clave && (d.estado === 'cargando' || (d.estado === 'listo' && Date.now() - d.t < REFRESCO))) return;
-    datos.set(ruta.id, { estado: 'cargando', muestras, clave, meteos: d?.clave === clave ? d.meteos : null });
-    pintar();
+    const conDatos = d?.clave === clave && d.meteos;
+    datos.set(ruta.id, { estado: 'cargando', muestras, clave, meteos: conDatos ? d.meteos : null, t: conDatos ? d.t : 0 });
+    // Si ya se enseña una previsión, se sigue enseñando mientras llega la nueva: sin repintar.
+    if (!conDatos) pintar();
     try {
       const meteos = await cargarPrevisionVarios(muestras);
       if (datos.get(ruta.id)?.clave !== clave) return;
@@ -74,10 +76,18 @@ export function crearRutasUI({ esc, ajustes }) {
     pintar();
   }
 
-  // Una previsión de moto por punto, con la velocidad de ESTA ruta (el frío de la marcha).
+  // Una previsión de moto por punto, con la velocidad de ESTA ruta (el frío de
+  // la marcha). Cuesta (hasta 12 previsiones de 7 días): se rehace solo si
+  // cambian los datos, la velocidad, los ajustes o la hora en curso.
+  const memoPrevisiones = new Map();
   function previsiones(ruta, d, ahora) {
     const aj = { ...ajustes(), uso: 'moto', moto: { velocidad: ruta.velocidad } };
-    return d.meteos.map((meteo, i) => construirPrevision({ meteo, lugar: d.muestras[i], ajustes: aj, ahora }));
+    const clave = `${d.t}|${d.clave}|${Math.floor(ahora / 3600000)}|${JSON.stringify(aj)}`;
+    const m = memoPrevisiones.get(ruta.id);
+    if (m?.clave === clave) return m.valor;
+    const valor = d.meteos.map((meteo, i) => construirPrevision({ meteo, lugar: d.muestras[i], ajustes: aj, ahora }));
+    memoPrevisiones.set(ruta.id, { clave, valor });
+    return valor;
   }
 
   // ---------- Pintar ----------
@@ -128,6 +138,8 @@ export function crearRutasUI({ esc, ajustes }) {
     const ps = previsiones(ruta, d, ahora);
     const zona = ps[0].zona;
     const dias = mejoresSalidas(ruta, d.muestras, ps, ahora);
+    // Una salida elegida que ya pasó vuelve a «ahora».
+    if ((elegida.get(ruta.id) ?? Infinity) < ahora - 3600000) elegida.delete(ruta.id);
     const sel = elegida.get(ruta.id) ?? null;
     const r = recorrido(ruta, d.muestras, ps, sel ?? ahora);
     pintados.set(ruta.id, r);
@@ -158,9 +170,11 @@ export function crearRutasUI({ esc, ajustes }) {
       ${acciones}</li>`;
   }
 
+  let pintadoEn = 0;
   function pintar() {
     const lista = $('#lista-rutas');
     if (!lista) return;
+    pintadoEn = Date.now();
     pintados.clear();
     lista.innerHTML = rutas.length ? rutas.map(rutaHtml).join('') : '<li class="nota">Aún no tienes rutas. Crea la primera con «Nueva ruta».</li>';
     for (const id of mapas.keys()) if (!rutas.some((r) => r.id === id)) mapas.delete(id);
@@ -215,7 +229,13 @@ export function crearRutasUI({ esc, ajustes }) {
   }
 
   function anadir(p, nombre = '', centrar = false) {
-    if (fuente === 'fichero') (dibujo = []), (fuente = 'mapa');
+    // Un toque suelto en el mapa no borra un recorrido importado: hay que
+    // vaciarlo antes a propósito.
+    if (fuente === 'fichero') {
+      $('#ruta-error').textContent = 'Es un recorrido importado: para marcar uno a mano, toca antes «Vaciar».';
+      mapa?.quitarMarca?.();
+      return;
+    }
     if (dibujo.length >= MAX_PUNTOS) return;
     dibujo.push({ lat: Number(p.lat.toFixed(5)), lon: Number(p.lon.toFixed(5)), nombre: String(nombre).slice(0, 80) });
     if (centrar) mapa?.centrar(p.lat, p.lon, Math.max(mapa.zoom(), 10));
@@ -329,7 +349,7 @@ export function crearRutasUI({ esc, ajustes }) {
     else if (a.accion === 'cerrar-ruta') $('#dlg-ruta').close();
     else if (a.accion === 'ruta-buscar') buscar();
     else if (a.accion === 'ruta-gps') ubicacion(b);
-    else if (a.accion === 'ruta-deshacer') (fuente === 'fichero' ? (dibujo = []) : dibujo.pop(), pintarDibujo());
+    else if (a.accion === 'ruta-deshacer') (fuente === 'fichero' ? ((dibujo = []), (fuente = 'mapa')) : dibujo.pop(), pintarDibujo());
     else if (a.accion === 'ruta-vaciar') ((dibujo = []), (fuente = 'mapa'), pintarDibujo());
     else if (a.rutaRes !== undefined) {
       const r = resultados[Number(a.rutaRes)];
@@ -386,5 +406,16 @@ export function crearRutasUI({ esc, ajustes }) {
     });
   }
 
-  return { pintar, mirar, clic, enlazar, cuantas: () => rutas.length, recargar: () => (datos.clear(), mirar()) };
+  /**
+   * Cada minuto, con la pestaña a la vista: descarga lo caducado (cargar
+   * repinta al llegar) y repinta cada 10 min, para que «si sales ahora» y la
+   * mejor salida sigan siendo de ahora. No más a menudo: repintar cierra el
+   * desplegable de hora que estés tocando.
+   */
+  function tic() {
+    for (const r of rutas) cargar(r);
+    if (Date.now() - pintadoEn >= 10 * 60000 && !$('#lista-rutas')?.contains(document.activeElement)) pintar();
+  }
+
+  return { pintar, mirar, tic, clic, enlazar, cuantas: () => rutas.length, recargar: () => (datos.clear(), memoPrevisiones.clear(), mirar()) };
 }

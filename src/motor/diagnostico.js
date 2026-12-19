@@ -32,6 +32,7 @@ function fecha(ms, zona) {
  * @param {{total: number, origen: string | null, actualizado: string | null}} d.orbitas
  * @param {{estado: string, zonas: object[], motivos?: string[]} | null} [d.enaire]
  * @param {{disponible: boolean, activo: boolean, ultimo?: string} | null} [d.aviso]  aviso de ventana
+ * @param {number} [d.rutas]  rutas en moto guardadas
  * @param {string} d.error
  * @param {string} [d.navegador]
  * @param {number} [d.ahora]
@@ -48,7 +49,8 @@ export function informeDiagnostico(d) {
       ? `Lugar: ${d.lugar.nombre} (${d.lugar.lat.toFixed(4)}, ${d.lugar.lon.toFixed(4)})${Number.isFinite(d.meteo.elevacion) ? ` · ${Math.round(d.meteo.elevacion)} m` : ''}`
       : 'Lugar: sin elegir',
   );
-  l.push(`Modo ${a.modo} · misión ${a.mision} · dron ${a.dron}${p ? ` (máx ${p.dron.maxViento} m/s)` : ''} · altura ${a.altitud} m`);
+  if (a.uso === 'moto') l.push(`Uso MOTO · ${a.moto.velocidad} km/h${Number.isFinite(d.rutas) ? ` · ${d.rutas} rutas` : ''}`);
+  else l.push(`Modo ${a.modo} · misión ${a.mision} · dron ${a.dron}${p ? ` (máx ${p.dron.maxViento} m/s)` : ''} · altura ${a.altitud} m`);
   l.push(
     `Ajustes: viento ${a.margenViento}% · sats ≥${a.minSats} · Kp ≤${a.maxKp} · noche ${a.permitirNoche ? 'sí' : 'no'} · ${a.unidades}`,
   );

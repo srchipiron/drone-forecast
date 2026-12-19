@@ -55,6 +55,9 @@ const CORTO = {
   lluvia: 'lluvia',
   tormenta: 'tormenta',
   hielo: 'hielo',
+  asfalto: 'hielo',
+  frio: 'frío',
+  calor: 'calor',
   visibilidad: 'visibilidad',
   techo: 'nubes bajas', // en dos líneas
   satelites: 'satélites',

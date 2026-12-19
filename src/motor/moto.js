@@ -1,0 +1,158 @@
+// El semáforo de UNA hora para ir en moto (modo moto de la app). Mismo
+// esquema que el del dron (veredicto.js): cada factor ok / precaución / no y
+// la hora vale lo que su peor factor. Aquí no hay altura de vuelo, Kp ni
+// satélites; importan el viento lateral, el asfalto, el frío a tu velocidad
+// y lo que te deja ver (y que te vean).
+
+import { ENGELANTE, HUMEDAD_VISIBLE, NIEBLA, NIEVE, TORMENTA } from './codigos.js';
+import { factor, peor } from './factores.js';
+import { fmtViento, puntoCardinal } from './unidades.js';
+
+const KMH = 3.6;
+
+// Viento medio a 10 m. Escala Beaufort (la de AEMET): fuerza 6, «viento
+// fuerte», empieza en 39 km/h (cuesta llevar la moto recta); fuerza 8,
+// «temporal», en 62 km/h (cuesta hasta andar contra el viento).
+export const VIENTO_PRECAUCION = 39 / KMH;
+export const VIENTO_NO = 62 / KMH;
+// Rachas: fuerza 7 de Beaufort empieza en 50 km/h (una racha lateral te
+// mueve de carril). 70 km/h es el umbral de aviso amarillo por rachas de
+// AEMET (Meteoalerta) en la mayor parte de las zonas de interior.
+export const RACHA_PRECAUCION = 50 / KMH;
+export const RACHA_NO = 70 / KMH;
+// Lluvia por intensidad, como la clasifica AEMET: moderada desde 2 mm/h,
+// fuerte desde 15 mm/h (se acumula agua en la calzada: aquaplaning).
+export const LLUVIA_MODERADA = 2;
+export const LLUVIA_FUERTE = 15;
+// Con el aire a 3 °C o menos, el asfalto puede estar bajo cero en sombras y
+// puentes: la DGT avisa de placas de hielo desde esa temperatura.
+export const HIELO_AIRE = 3;
+// Con la equipación puesta el cuerpo se calienta rápido: 35 °C es el umbral
+// de aviso amarillo por calor de AEMET en buena parte del interior.
+export const CALOR = 35;
+
+/**
+ * Sensación térmica con el viento de la marcha: la fórmula de Environment
+ * Canada (índice de enfriamiento por viento, la que usa también AEMET).
+ * Vale con 10 °C o menos y más de 4,8 km/h; si no, la temperatura tal cual.
+ * @param {number} t  °C
+ * @param {number} kmh  velocidad del aire contra el cuerpo
+ */
+export function sensacionTermica(t, kmh) {
+  if (!Number.isFinite(t) || !Number.isFinite(kmh)) return null;
+  if (t > 10 || kmh <= 4.8) return t;
+  const v = kmh ** 0.16;
+  return 13.12 + 0.6215 * t - 11.37 * v + 0.3965 * t * v;
+}
+
+const dir = (h) => (Number.isFinite(h.dir10) ? ` ${puntoCardinal(h.dir10)}` : '');
+
+function fViento(h, ctx) {
+  const v = h.viento10;
+  if (!Number.isFinite(v)) return factor('viento', 'Viento', 'sin-dato', '—');
+  const estado = v >= VIENTO_NO ? 'no' : v >= VIENTO_PRECAUCION ? 'precaucion' : 'ok';
+  const detalle =
+    estado === 'no'
+      ? 'Temporal: el viento lateral puede sacarte del carril. Mejor no salir'
+      : estado === 'precaucion'
+        ? 'Viento fuerte: agárrate sin tensión, ojo al salir de túneles, puentes y cortados, y a los camiones'
+        : '';
+  return factor('viento', 'Viento', estado, `${fmtViento(v, ctx.ajustes.unidades)}${dir(h)}`, detalle);
+}
+
+function fRachas(h, ctx) {
+  const r = h.racha10;
+  if (!Number.isFinite(r)) return factor('rachas', 'Rachas', 'sin-dato', '—');
+  const estado = r >= RACHA_NO ? 'no' : r >= RACHA_PRECAUCION ? 'precaucion' : 'ok';
+  const detalle =
+    estado === 'no'
+      ? 'Rachas de aviso de AEMET: un golpe lateral te mueve la moto de sitio'
+      : estado === 'precaucion'
+        ? 'Rachas que empujan la moto: más distancia a los lados y menos velocidad en zonas abiertas'
+        : '';
+  return factor('rachas', 'Rachas', estado, fmtViento(r, ctx.ajustes.unidades), detalle);
+}
+
+function fLluvia(h) {
+  if (TORMENTA.has(h.codigo)) return factor('lluvia', 'Lluvia', 'no', 'Tormenta', 'Rayos, granizo y rachas: busca dónde parar');
+  const prob = Number.isFinite(h.probLluvia) ? h.probLluvia : null;
+  const mm = Number.isFinite(h.lluvia) ? h.lluvia : null;
+  if (prob === null && mm === null) return factor('lluvia', 'Lluvia', 'sin-dato', '—');
+  const valor = `${prob ?? '—'}% · ${(mm ?? 0).toFixed(1)} mm`;
+  if ((mm ?? 0) >= LLUVIA_FUERTE) return factor('lluvia', 'Lluvia', 'no', valor, 'Lluvia fuerte: agua en la calzada y casi no se ve. Mejor esperar');
+  if ((mm ?? 0) >= LLUVIA_MODERADA)
+    return factor('lluvia', 'Lluvia', 'precaucion', valor, 'Lluvia moderada: frenada mucho más larga; pasos de cebra, tapas y líneas pintadas resbalan');
+  if ((mm ?? 0) > 0.1 || (prob ?? 0) >= 40 || NIEVE.has(h.codigo))
+    return factor('lluvia', 'Lluvia', 'precaucion', valor, 'Asfalto mojado: más distancia y frenada suave. Las primeras gotas tras días secos son las que más resbalan');
+  if ((h.lluviaPrev3h ?? 0) > 0.2) return factor('lluvia', 'Lluvia', 'precaucion', valor, 'Ha llovido hace poco: el asfalto aún puede estar mojado');
+  return factor('lluvia', 'Lluvia', 'ok', valor);
+}
+
+// Tormenta que el modelo no pinta: CAPE e índice de elevación (umbrales del
+// NOAA SPC, los mismos que en el dron). Ámbar: pueden formarse, no es seguro.
+function fTormenta(h) {
+  if (!Number.isFinite(h.cape) || TORMENTA.has(h.codigo)) return null;
+  const li = Number.isFinite(h.li) ? h.li : null;
+  const datos = `CAPE ${Math.round(h.cape)} J/kg${li !== null ? ` · índice ${li.toFixed(1)}` : ''}`;
+  if (h.cape >= 1000 && (li === null || li <= -2))
+    return factor('tormenta', 'Tormentas', 'precaucion', 'Posibles', `Aire muy inestable (${datos}): pueden formarse de repente. Ten pensado dónde parar a cubierto`);
+  if (h.cape >= 300 && li !== null && li <= 0 && (h.probLluvia ?? 0) >= 30)
+    return factor('tormenta', 'Tormentas', 'precaucion', 'Algún chubasco', `Aire inestable (${datos}): puede caer algún chubasco tormentoso`);
+  return factor('tormenta', 'Tormentas', 'ok', 'Aire estable', datos);
+}
+
+// El asfalto: hielo y nieve.
+function fAsfalto(h) {
+  const t = h.temp;
+  if (ENGELANTE.has(h.codigo)) return factor('asfalto', 'Hielo en la carretera', 'no', 'Lluvia engelante', 'El agua se congela al tocar el asfalto: no salgas');
+  if (NIEVE.has(h.codigo)) return factor('asfalto', 'Hielo en la carretera', 'no', 'Nieve', 'Nieve en la calzada: en moto no se circula');
+  if (!Number.isFinite(t)) return factor('asfalto', 'Hielo en la carretera', 'sin-dato', '—');
+  const valor = `${Math.round(t)} °C`;
+  const humedo = HUMEDAD_VISIBLE.has(h.codigo) || (h.lluviaPrev6h ?? 0) > 0 || (Number.isFinite(h.td) && t - h.td <= 2);
+  if (t <= 0 && humedo) return factor('asfalto', 'Hielo en la carretera', 'no', valor, 'Bajo cero y con humedad: placas de hielo casi seguras');
+  if (t <= HIELO_AIRE)
+    return factor('asfalto', 'Hielo en la carretera', 'precaucion', valor, 'Puede haber placas de hielo en sombras, puentes y umbrías: sin inclinar en esas curvas');
+  return factor('asfalto', 'Hielo en la carretera', 'ok', valor);
+}
+
+// El frío de verdad es el de la marcha: a 90 km/h, 5 °C se sienten como −1.
+function fFrio(h, ctx) {
+  const v = ctx.ajustes.moto.velocidad;
+  const s = sensacionTermica(h.temp, v);
+  if (s === null) return factor('frio', 'Frío en marcha', 'sin-dato', '—');
+  const valor = `${Math.round(s)} °C a ${v} km/h`;
+  if (s <= 0)
+    return factor('frio', 'Frío en marcha', 'precaucion', valor, 'Con el viento de la marcha se siente bajo cero: guantes de invierno, cuello y capa térmica (o puños calefactables). El frío entumece y frenas más tarde');
+  return factor('frio', 'Frío en marcha', 'ok', valor);
+}
+
+function fCalor(h) {
+  if (!Number.isFinite(h.temp) || h.temp < CALOR) return null;
+  return factor('calor', 'Calor', 'precaucion', `${Math.round(h.temp)} °C`, 'Con chaqueta y casco el cuerpo se recalienta: chaqueta ventilada, bebe agua en cada parada y para a la sombra');
+}
+
+function fVisibilidad(h) {
+  const m = Number.isFinite(h.visibilidad) ? h.visibilidad : null;
+  // Menos de 200 m es niebla densa: te ven tarde, aunque lleves las luces.
+  if (m !== null && m < 200) return factor('visibilidad', 'Visibilidad', 'no', `${Math.round(m)} m`, 'Niebla densa: te ven muy tarde. Mejor esperar a que levante');
+  // Por debajo de 1 km es niebla (definición de la OMM).
+  if (NIEBLA.has(h.codigo) || (m !== null && m < 1000))
+    return factor('visibilidad', 'Visibilidad', 'precaucion', m === null ? 'Niebla' : `${(m / 1000).toFixed(1)} km`, 'Niebla: luces de cruce, más distancia y visera limpia');
+  if (m === null) return factor('visibilidad', 'Visibilidad', 'sin-dato', '—');
+  return factor('visibilidad', 'Visibilidad', 'ok', m >= 10000 ? '> 10 km' : `${(m / 1000).toFixed(1)} km`);
+}
+
+// De noche y al anochecer ves menos, te ven menos y es cuando más animales
+// cruzan (la DGT: la mayoría de accidentes con fauna, al amanecer y al anochecer).
+function fLuz(h) {
+  const e = h.solElev;
+  if (!Number.isFinite(e)) return null;
+  if (e >= -0.833) return factor('luz', 'Luz', 'ok', 'De día');
+  if (e >= -6) return factor('luz', 'Luz', 'precaucion', 'Crepúsculo', 'Anochece o amanece: cuidado con animales cruzando y con el sol bajo de cara');
+  return factor('luz', 'Luz', 'precaucion', 'Noche', 'De noche: animales en la carretera y te ven peor. Ropa con reflectantes');
+}
+
+export function evaluarHoraMoto(h, ctx) {
+  const factores = [fViento(h, ctx), fRachas(h, ctx), fLluvia(h), fTormenta(h), fAsfalto(h), fFrio(h, ctx), fCalor(h), fVisibilidad(h), fLuz(h)].filter(Boolean);
+  return { factores, estado: peor(factores) };
+}

@@ -1,5 +1,5 @@
 // Copia de seguridad de todo lo tuyo: un fichero JSON con ajustes, lugar,
-// favoritos, diario, vuelos planificados, trabajos y preferencias. Sirve
+// favoritos, diario, vuelos planificados, trabajos, rutas en moto y preferencias. Sirve
 // para cambiar de móvil o de dirección de la app (lo guardado en el
 // navegador no viaja solo). Al leerla, cada parte pasa por su validación:
 // un fichero roto o manipulado no mete nada raro.
@@ -7,6 +7,7 @@
 import { diarioValido } from './diario.js';
 import { MARGEN_DIARIO, planesValidos } from './planificado.js';
 import { normalizarAjustes } from './prevision.js';
+import { rutasValidas } from './ruta.js';
 import { trabajosValidos } from './trabajos.js';
 
 export const MARCA = 'drone-forecast-copia';
@@ -26,6 +27,7 @@ function validar(d, ahora) {
     diario: diarioValido(d.diario),
     planes: planesValidos(d.planes, ahora, MARGEN_DIARIO),
     trabajos: trabajosValidos(d.trabajos),
+    rutas: rutasValidas(d.rutas),
     pantalla: PANTALLAS.includes(d.pantalla) ? d.pantalla : 'auto',
     aviso: d.aviso === true,
   };
@@ -55,6 +57,10 @@ export function leerCopia(texto, ahora = Date.now()) {
     n(datos.diario.length, 'vuelo en el diario', 'vuelos en el diario'),
     n(datos.planes.length, 'vuelo planificado', 'vuelos planificados'),
     n(datos.trabajos.length, 'trabajo', 'trabajos'),
-  ].join(', ');
+    // Las rutas, solo si hay (quien solo vuela no las usa).
+    datos.rutas.length ? n(datos.rutas.length, 'ruta en moto', 'rutas en moto') : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
   return { datos, resumen, creada: typeof j.creada === 'string' ? j.creada.slice(0, 10) : '' };
 }

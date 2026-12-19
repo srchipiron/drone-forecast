@@ -18,6 +18,7 @@ import { construirPrevision, normalizarAjustes, resumenDias } from '../motor/pre
 import { MAXIMO_TRABAJOS, TIPOS_TRABAJO, combinarPrevisiones, crearTrabajo, organizarTodos, planesDeTrabajo, trabajosValidos } from '../motor/trabajos.js';
 import { MAX_PUNTOS, centroDe, leerTraza, limpiarPuntos, longitudKm, puntosTiempo, zoomParaVer } from '../motor/traza.js';
 import { leerFicheroTraza } from './ficheros.js';
+import { crearRutasUI } from './rutas.js';
 import { fmtHora as hora, fmtViento } from '../motor/unidades.js';
 import { umbralesViento } from '../motor/veredicto.js';
 import { perfilViento } from '../motor/viento.js';
@@ -73,12 +74,21 @@ function partesViento(ms, u) {
   return i < 0 ? [t, ''] : [t.slice(0, i), t.slice(i + 1)];
 }
 
-const ESTADOS = {
+const ESTADOS_DRON = {
   ok: { texto: 'Se puede volar', corto: 'Volar' },
   precaucion: { texto: 'Con precaución', corto: 'Ojo' },
   no: { texto: 'No vueles', corto: 'No' },
   'sin-dato': { texto: 'Sin datos', corto: '—' },
 };
+const ESTADOS_MOTO = {
+  ok: { texto: 'Buen momento para rodar', corto: 'Rodar' },
+  precaucion: { texto: 'Rueda con precaución', corto: 'Ojo' },
+  no: { texto: 'Mejor no salir', corto: 'No' },
+  'sin-dato': { texto: 'Sin datos', corto: '—' },
+};
+// Cambia con el modo (aplicarUso): toda la app dice «volar» o «rodar».
+let ESTADOS = ESTADOS_DRON;
+const enMoto = () => estado.ajustes?.uso === 'moto';
 
 const CHECKLIST = [
   'Zona geográfica UAS y NOTAM consultados en ENAIRE Drones',
@@ -224,11 +234,33 @@ async function usarGPS() {
 }
 
 function cambiarAjustes(cambios) {
+  const antes = estado.ajustes.uso;
   estado.ajustes = normalizarAjustes({ ...estado.ajustes, ...cambios });
   almacen.guardarAjustes(estado.ajustes);
   sincronizarAviso();
+  if (estado.ajustes.uso !== antes) {
+    aplicarUso();
+    cargarEnaire();
+    rutasUI.pintar();
+  }
   pintar();
 }
+
+// Dron o moto: la misma app con otra cara. Los textos, el color, las
+// pestañas y lo que se enseña (data-solo en el HTML) cambian de golpe.
+const PESTANAS = { dron: ['prevision', 'trabajos', 'diario', 'ajustes'], moto: ['prevision', 'rutas', 'ajustes'] };
+function aplicarUso() {
+  const uso = enMoto() ? 'moto' : 'dron';
+  document.documentElement.dataset.uso = uso;
+  ESTADOS = uso === 'moto' ? ESTADOS_MOTO : ESTADOS_DRON;
+  document.title = uso === 'moto' ? 'Moto Forecast' : 'Drone Forecast';
+  const h1 = document.querySelector('h1');
+  if (h1) h1.textContent = uso === 'moto' ? 'Moto Forecast: ¿hace día de moto?' : 'Drone Forecast: ¿se puede volar?';
+  estado.ultimoVeredicto = null;
+  if (!PESTANAS[uso].includes(estado.vista)) estado.vista = 'prevision';
+}
+
+const rutasUI = crearRutasUI({ esc, ajustes: () => estado.ajustes });
 
 // ---------- Pintar ----------
 
@@ -283,6 +315,9 @@ const ICONO_FACTOR = {
   'turbulencia-insp': 'turbulencia',
   tormenta: 'tormenta',
   hielo: 'hielo',
+  asfalto: 'hielo',
+  frio: 'termometro',
+  calor: 'termometro',
 };
 
 // Flecha hacia donde SOPLA el viento: la dirección meteorológica dice de dónde
@@ -342,7 +377,10 @@ function pintarAhora(p) {
   const el = $('#ahora');
   if (!estado.lugar) {
     el.className = 'tarjeta veredicto';
-    el.innerHTML = `<p class="grande">¿Dónde vas a volar?</p><p>Elige un lugar o usa tu ubicación para ver si se puede volar.</p>
+    el.innerHTML = enMoto()
+      ? `<p class="grande">¿Por dónde vas a rodar?</p><p>Elige un lugar o usa tu ubicación para ver si hace día de moto. Para un viaje entero, crea una ruta en la pestaña Rutas.</p>
+      <div class="acciones"><button type="button" data-accion="lugar">Buscar lugar</button><button type="button" data-accion="gps">Usar mi ubicación</button></div>`
+      : `<p class="grande">¿Dónde vas a volar?</p><p>Elige un lugar o usa tu ubicación para ver si se puede volar.</p>
       <div class="acciones"><button type="button" data-accion="lugar">Buscar lugar</button><button type="button" data-accion="gps">Usar mi ubicación</button></div>`;
     return;
   }
@@ -360,7 +398,8 @@ function pintarAhora(p) {
     return;
   }
   const malos = h.factores.filter((f) => f.estado === h.estado && h.estado !== 'ok');
-  const razon = h.estado === 'ok' ? 'Todo en verde para tu dron.' : malos.map((f) => `${f.nombre}: ${f.valor}`).join(' · ');
+  const moto = p.ajustes.uso === 'moto';
+  const razon = h.estado === 'ok' ? (moto ? 'Todo en verde para rodar.' : 'Todo en verde para tu dron.') : malos.map((f) => `${f.nombre}: ${f.valor}`).join(' · ');
   const hoy = p.dias[0];
   el.className = `tarjeta veredicto ${h.estado}`;
   el.innerHTML = `
@@ -368,27 +407,27 @@ function pintarAhora(p) {
       <span class="simbolo" aria-hidden="true">${SIMBOLO[h.estado]}</span>
       <div>
         <p class="grande">${ESTADOS[h.estado].texto}</p>
-        <p class="cuando">${p.actual ? 'Ahora' : 'Próxima hora'} · ${esc(hora(h.ms, p.zona))} · ${esc(p.dron.nombre)} a ${esc(p.ajustes.altitud)} m</p>
+        <p class="cuando">${p.actual ? 'Ahora' : 'Próxima hora'} · ${esc(hora(h.ms, p.zona))} · ${moto ? `en moto a ${esc(p.ajustes.moto.velocidad)} km/h` : `${esc(p.dron.nombre)} a ${esc(p.ajustes.altitud)} m`}</p>
         ${lineaCielo(h)}
       </div>
     </div>
     ${h.estado === 'ok' ? '' : `<p class="razon">${esc(razon)}</p>`}
     <h2>Condiciones ahora</h2>
     ${listaCondiciones(h)}
-    ${filaOtrosDrones(p)}
+    ${moto ? '' : filaOtrosDrones(p)}
     <ul class="filas">
       ${filaProxima(p)}
-      ${filaZonas(p)}
+      ${moto ? '' : filaZonas(p)}
       <li class="fila sol">${icono('amanecer')}<span>Amanecer · ocaso</span>
         <strong>${esc(hora(hoy?.sol.salida, p.zona))} · ${esc(hora(hoy?.sol.puesta, p.zona))}</strong></li>
-      <li class="fila sol">${icono('sol')}<span>Hora dorada</span>
-        <strong>${esc(hora(hoy?.sol.doradaTarde, p.zona))}</strong></li>
+      ${moto ? '' : `<li class="fila sol">${icono('sol')}<span>Hora dorada</span>
+        <strong>${esc(hora(hoy?.sol.doradaTarde, p.zona))}</strong></li>`}
     </ul>
     <div class="acciones acciones-ahora">
-      <button type="button" data-accion="volado" data-ms="${h.ms}">He volado</button>
+      ${moto ? '' : `<button type="button" data-accion="volado" data-ms="${h.ms}">He volado</button>`}
       <button type="button" data-accion="compartir">Compartir</button>
-      <button type="button" data-accion="planificar">Planificar vuelo</button>
-      ${p.ajustes.modo === 'profesional' ? '<button type="button" data-accion="informe">Informe para el cliente</button>' : ''}
+      ${moto ? '<button type="button" data-accion="ir-rutas">Planear una ruta</button>' : '<button type="button" data-accion="planificar">Planificar vuelo</button>'}
+      ${!moto && p.ajustes.modo === 'profesional' ? '<button type="button" data-accion="informe">Informe para el cliente</button>' : ''}
     </div>`;
   // El lector de pantalla solo oye el veredicto cuando cambia, no cada minuto.
   const anuncio = `${h.ms}-${h.estado}`;
@@ -476,7 +515,8 @@ function pintarZonas(p) {
 }
 
 async function cargarEnaire() {
-  if (!estado.lugar) return;
+  // En moto no hay zonas de vuelo que mirar.
+  if (!estado.lugar || enMoto()) return;
   const clave = `${estado.lugar.lat},${estado.lugar.lon}`;
   // Ya consultado y con respuesta completa: no se repite. Tras un fallo, sí.
   if (estado.enaireDe === clave && estado.enaire && !['error', 'incompleto'].includes(estado.enaire.estado)) return;
@@ -703,6 +743,17 @@ const COLUMNAS = [
   { id: 'kp', titulo: 'Kp', celda: (h) => (Number.isFinite(h.kp) ? Math.round(h.kp) : '—') },
 ];
 
+// En moto no hay satélites ni Kp; la temperatura lleva el color del frío en
+// marcha y el cielo, el de la visibilidad (lo que de verdad cuenta al rodar).
+const COLUMNAS_MOTO = [
+  COLUMNAS[0],
+  COLUMNAS[1],
+  { ...COLUMNAS[2], id: 'frio' },
+  COLUMNAS[3],
+  { ...COLUMNAS[4], id: 'visibilidad' },
+];
+const columnas = () => (enMoto() ? COLUMNAS_MOTO : COLUMNAS);
+
 function filaHora(h, p, abierta, ventana) {
   const ahora = Date.now();
   const u = p.ajustes.unidades;
@@ -714,10 +765,10 @@ function filaHora(h, p, abierta, ventana) {
   const fila = `<tr class="${clases}" data-hora="${h.ms}">
     <th scope="row"><button type="button" aria-expanded="${h === abierta}" aria-label="${esc(hora(h.ms, p.zona))}: ${esc(ESTADOS[h.estado].texto)}">${esc(hora(h.ms, p.zona))}</button></th>
     <td class="t-estado"><span aria-hidden="true">${SIMBOLO[h.estado]}</span></td>
-    ${COLUMNAS.map((c) => `<td class="e-${esc(porId[c.id] ?? 'sin-dato')}">${c.celda(h, u)}</td>`).join('')}
+    ${columnas().map((c) => `<td class="e-${esc(porId[c.id] ?? 'sin-dato')}">${c.celda(h, u)}</td>`).join('')}
   </tr>`;
   if (h !== abierta) return fila;
-  return `${fila}<tr class="fila-detalle"><td colspan="${COLUMNAS.length + 2}"><div class="detalle-hora ${h.estado}">${lineaCielo(h, true)}${bloquePerfil(h, p)}${listaCondiciones(h)}</div></td></tr>`;
+  return `${fila}<tr class="fila-detalle"><td colspan="${columnas().length + 2}"><div class="detalle-hora ${h.estado}">${lineaCielo(h, true)}${bloquePerfil(h, p)}${listaCondiciones(h)}</div></td></tr>`;
 }
 
 function pintarHoras(p) {
@@ -742,7 +793,7 @@ function pintarHoras(p) {
     <p class="nota unidades-horas">Viento a ${esc(p.ajustes.altitud)} m en ${esc(partesViento(0, u)[1])}. Desliza a los lados para cambiar de día.</p>
     <div class="tabla-horas-marco">
       <table class="tabla-horas">
-        <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${COLUMNAS.map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
+        <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${columnas().map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
         <tbody>${horas.map((h) => filaHora(h, p, abierta, dia.ventana)).join('')}</tbody>
       </table>
     </div>
@@ -885,6 +936,13 @@ function pintarPerfil() {
   ponerOpciones(selAlt, alturas.map((x) => `<option value="${x}">${x} m</option>`).join(''));
   selAlt.value = String(a.altitud);
   $('#aj-unidades').value = a.unidades;
+  $('#aj-uso').value = a.uso;
+  // De 40 a 130 km/h de 10 en 10: de puerto de montaña a autovía.
+  const velocidades = [40, 50, 60, 70, 80, 90, 100, 110, 120, 130];
+  if (!velocidades.includes(a.moto.velocidad)) velocidades.push(a.moto.velocidad), velocidades.sort((x, y) => x - y);
+  const selVel = $('#moto-velocidad');
+  ponerOpciones(selVel, velocidades.map((x) => `<option value="${x}">${x} km/h</option>`).join(''));
+  selVel.value = String(a.moto.velocidad);
   ponerValor('#aj-margen', a.margenViento);
   ponerValor('#aj-sats', a.minSats);
   ponerValor('#aj-kp', a.maxKp);
@@ -908,7 +966,7 @@ function pintarAviso(p) {
   const avisos = [];
   if (estado.error) avisos.push(estado.error);
   if (estado.desdeCache) avisos.push(`Enseñando la previsión guardada ${hace(estado.descargado)}.`);
-  if (p && !p.satelitesDisponibles) avisos.push('Sin órbitas de satélites recientes: el recuento GNSS no está disponible.');
+  if (p && !p.satelitesDisponibles && !enMoto()) avisos.push('Sin órbitas de satélites recientes: el recuento GNSS no está disponible.');
   el.hidden = !avisos.length;
   el.innerHTML = avisos.map((a) => `<p>${esc(a)}</p>`).join('');
 }
@@ -959,11 +1017,12 @@ function cambiarVista(v) {
   estado.vista = v;
   pintarVistas();
   if (v === 'trabajos') pintarTrabajos();
+  if (v === 'rutas') rutasUI.mirar();
   window.scrollTo(0, 0);
 }
 
 function pintarVistas() {
-  for (const v of ['prevision', 'trabajos', 'diario', 'ajustes']) {
+  for (const v of ['prevision', 'trabajos', 'diario', 'rutas', 'ajustes']) {
     $(`#vista-${v}`).hidden = estado.vista !== v;
     $(`#pestana-${v}`).setAttribute('aria-selected', String(estado.vista === v));
   }
@@ -1457,7 +1516,7 @@ function previsionDiaTrabajo(t, pp, org, clave) {
       const enJornada = elegido && h.ms >= elegido.inicio && h.ms < elegido.fin;
       const clases = ['hora', h.estado, porId.luz !== 'ok' ? 'noche' : '', enHorario(h) ? 'en-horario' : 'fuera-horario', enJornada ? `en-ventana v-${elegido.estado}` : ''].filter(Boolean).join(' ');
       const motivos = h.estado === 'ok' ? '' : h.factores.filter((f) => f.estado === h.estado).map((f) => f.nombre).join(', ');
-      return `<tr class="${clases}"><th scope="row">${esc(hora(h.ms, pp.zona))}</th><td class="t-estado"><span role="img" aria-label="${esc(ESTADOS[h.estado].texto)}${motivos ? `: ${esc(motivos)}` : ''}" title="${esc(motivos)}">${SIMBOLO[h.estado]}</span></td>${COLUMNAS.map((c) => `<td class="e-${esc(porId[c.id] ?? 'sin-dato')}">${c.celda(h, u)}</td>`).join('')}</tr>`;
+      return `<tr class="${clases}"><th scope="row">${esc(hora(h.ms, pp.zona))}</th><td class="t-estado"><span role="img" aria-label="${esc(ESTADOS[h.estado].texto)}${motivos ? `: ${esc(motivos)}` : ''}" title="${esc(motivos)}">${SIMBOLO[h.estado]}</span></td>${columnas().map((c) => `<td class="e-${esc(porId[c.id] ?? 'sin-dato')}">${c.celda(h, u)}</td>`).join('')}</tr>`;
     })
     .join('');
   return `<div class="t-prevision" role="region" aria-label="${esc(titulo)}">
@@ -1465,7 +1524,7 @@ function previsionDiaTrabajo(t, pp, org, clave) {
       ${org.dias.find((d) => d.clave === clave)?.estado === 'sin-prevision' ? '<p class="nota">La previsión de este día aún no llega a todo tu horario: lo que falta se verá en los próximos días.</p>' : ''}
       <p class="nota">Viento a ${esc(pp.ajustes.altitud)} m en ${esc(partesViento(0, u)[1])}${pp.puntos ? `; cada hora, la del peor de los ${esc(pp.puntos)} puntos` : ''}. En negrita, tu horario (${esc(t.horaInicio)}–${esc(t.horaFin)} h)${elegido ? '; con raya, la jornada propuesta' : ''}.</p>
       <div class="tabla-horas-marco"><table class="tabla-horas t-tabla">
-        <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${COLUMNAS.map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
+        <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${columnas().map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
         <tbody>${filas}</tbody>
       </table></div>
     </div>`;
@@ -1862,6 +1921,7 @@ function textoDiagnostico(aviso = null) {
     kp: { tramos: estado.kp.length },
     orbitas: { total: estado.gnss.satelites.length, origen: estado.gnss.origen, actualizado: estado.gnss.actualizado },
     enaire: estado.enaire,
+    rutas: rutasUI.cuantas(),
     aviso,
     error: [estado.error, estado.fallo].filter(Boolean).join(' | '),
     navegador: navigator.userAgent,
@@ -1943,7 +2003,7 @@ async function sincronizarAviso(olvidar = []) {
   // Para el Diagnóstico, que se monta sin esperas (el portapapeles no espera).
   estado.avisoUltimo = antes.ultimo ?? '';
   const vistos = Object.fromEntries(Object.entries(antes.vistos ?? {}).filter(([id]) => !olvidar.includes(id)));
-  await almacen.guardarConfigAviso({ ultimo: antes.ultimo ?? '', vistos, activo: almacen.aviso(), ajustes: estado.ajustes, favoritos: estado.favoritos, planes: planesValidos(almacen.planes()) });
+  await almacen.guardarConfigAviso({ ultimo: antes.ultimo ?? '', vistos, activo: almacen.aviso() && !enMoto(), ajustes: estado.ajustes, favoritos: estado.favoritos, planes: planesValidos(almacen.planes()) });
 }
 
 // Un mensaje de error del aviso se queda hasta que se vuelve a tocar el
@@ -2401,6 +2461,9 @@ function enlazar() {
   $('#sel-mision').addEventListener('change', (e) => cambiarAjustes({ mision: e.target.value }));
   $('#sel-altitud').addEventListener('change', (e) => cambiarAjustes({ altitud: Number(e.target.value) }));
   $('#aj-unidades').addEventListener('change', (e) => cambiarAjustes({ unidades: e.target.value }));
+  $('#aj-uso').addEventListener('change', (e) => cambiarAjustes({ uso: e.target.value }));
+  $('#moto-velocidad').addEventListener('change', (e) => cambiarAjustes({ moto: { velocidad: Number(e.target.value) } }));
+  rutasUI.enlazar();
   $('#aj-pantalla').addEventListener('change', (e) => almacen.guardarPantalla(ponerPantalla(e.target.value)));
   const numero = (id, clave) => $(id).addEventListener('change', (e) => cambiarAjustes({ [clave]: Number(e.target.value) }));
   numero('#aj-margen', 'margenViento');
@@ -2444,7 +2507,9 @@ function enlazar() {
     }
     const b = e.target.closest('button');
     if (!b) return;
+    if (rutasUI.clic(b)) return;
     if (b.dataset.accion === 'lugar') abrirLugar();
+    else if (b.dataset.accion === 'ir-rutas') cambiarVista('rutas');
     else if (b.dataset.accion === 'recargar') recargarTodo();
     else if (b.dataset.accion === 'volado') abrirVuelo(Number(b.dataset.ms));
     else if (b.dataset.accion === 'cerrar-vuelo') $('#dlg-vuelo').close();
@@ -2668,6 +2733,7 @@ async function arrancar() {
         estado.fallo = `Instalador: ${e?.message ?? e}`;
       });
   vigilarVersionNueva();
+  aplicarUso();
   enlazar();
   pintar();
   const c = almacen.cache();

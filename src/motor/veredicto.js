@@ -4,14 +4,8 @@ import { escalonMax, escalonMin, factor, peor } from './factores.js';
 import { NOMBRES_MODELO } from './meteo.js';
 import { fmtViento, puntoCardinal } from './unidades.js';
 
-const TORMENTA = new Set([95, 96, 99]);
-const NIEBLA = new Set([45, 48]);
-const NIEVE = new Set([71, 73, 75, 77, 85, 86]);
-// Engelante: llovizna o lluvia que se congela al tocar (WMO 56, 57, 66, 67).
-const ENGELANTE = new Set([56, 57, 66, 67]);
-// Humedad visible (niebla, llovizna, lluvia, nieve, chubascos): lo que hace
-// falta, con frío, para que se forme hielo.
-const HUMEDAD_VISIBLE = new Set([45, 48, 51, 53, 55, 61, 63, 65, 71, 73, 75, 77, 80, 81, 82, 85, 86]);
+import { ENGELANTE, HUMEDAD_VISIBLE, NIEBLA, NIEVE, TORMENTA } from './codigos.js';
+import { evaluarHoraMoto } from './moto.js';
 
 // Los dos umbrales del viento: hasta «comodo» es verde, hasta «limite»
 // ámbar. Los usa el factor y el perfil de viento, para que digan lo mismo.
@@ -246,6 +240,8 @@ function fConsenso(h, ctx) {
 }
 
 export function evaluarHora(h, ctx) {
+  // Con la app en modo moto, el semáforo es otro (moto.js).
+  if (ctx.ajustes.uso === 'moto') return evaluarHoraMoto(h, ctx);
   const factores = [
     fViento(h, ctx),
     fRachas(h, ctx),

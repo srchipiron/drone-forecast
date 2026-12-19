@@ -1094,3 +1094,47 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
   button, details summary::before { transition: none; }
   .entra-der, .entra-izq { animation: none; }
 }
+
+/* ---------- Modo moto ---------- */
+/* Lo que es solo de un uso se esconde en el otro (data-solo en el HTML). */
+:root[data-uso="moto"] [data-solo="dron"],
+:root:not([data-uso="moto"]) [data-solo="moto"] { display: none !important; }
+/* Con 3 pestañas (Previsión, Rutas, Ajustes) en vez de 4. */
+:root[data-uso="moto"] .pestanas [role="tablist"] { grid-template-columns: repeat(3, 1fr); }
+
+/* Su propio color: verde petróleo (no se confunde con el verde, el ámbar ni
+   el rojo de los estados). Contraste AA vigilado en contraste.test.mjs. */
+:root[data-uso="moto"] { --acento: #0d6e62; --boton: #0d6e62; }
+@media (prefers-color-scheme: dark) {
+  :root[data-uso="moto"]:not([data-theme="light"]) { --acento: #4fd1c5; --boton: #0b6b60; }
+}
+:root[data-uso="moto"][data-theme="dark"] { --acento: #4fd1c5; --boton: #0b6b60; }
+:root[data-uso="moto"][data-theme="sol"] { --acento: #00473f; --boton: #00473f; }
+
+.perfil-moto .selectores { grid-template-columns: minmax(0, 1fr); }
+
+.lista-rutas { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.ruta { border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.75rem; background: var(--tarjeta-2); display: grid; gap: 0.5rem; }
+.ruta h3 { margin: 0; font-size: 1.05rem; }
+.ruta-datos { color: var(--suave); font-size: 0.85rem; }
+.ruta-veredicto { border-radius: var(--radio-pequeno); padding: 0.5rem 0.75rem; border: 1px solid var(--borde); background: var(--tarjeta); }
+.ruta-veredicto.ok { background: var(--ok-fondo); border-color: var(--ok); }
+.ruta-veredicto.precaucion { background: var(--precaucion-fondo); border-color: var(--precaucion); }
+.ruta-veredicto.no { background: var(--no-fondo); border-color: var(--no); }
+.ruta-veredicto strong { display: block; }
+.ruta-salidas { display: flex; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.2rem; }
+.ruta-salidas button { flex: none; display: grid; gap: 0.1rem; justify-items: start; border: 1px solid var(--borde); border-radius: var(--radio-pequeno); background: var(--tarjeta); color: var(--texto); padding: 0.4rem 0.6rem; min-height: 44px; font-size: 0.8rem; text-align: left; }
+.ruta-salidas button.activo { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+.ruta-salidas .ok { color: var(--ok); }
+.ruta-salidas .precaucion { color: var(--precaucion); }
+.ruta-salidas .no { color: var(--no); }
+.ruta-tramos { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.25rem; }
+.ruta-tramos li { display: grid; grid-template-columns: 4.2rem 1.4rem minmax(0, 1fr); gap: 0.4rem; align-items: start; font-size: 0.85rem; padding: 0.25rem 0; border-top: 1px solid var(--separador); }
+.ruta-tramos .marca { font-weight: 800; text-align: center; }
+.ruta-tramos .ok .marca { color: var(--ok); }
+.ruta-tramos .precaucion .marca { color: var(--precaucion); }
+.ruta-tramos .no .marca { color: var(--no); }
+.ruta-tramos .sin-dato .marca { color: var(--sin-dato); }
+.ruta-tramos small { display: block; color: var(--suave); }
+.ruta-otra { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
+.ruta-paradas { margin: 0; padding-left: 1.4rem; font-size: 0.9rem; display: grid; gap: 0.2rem; }

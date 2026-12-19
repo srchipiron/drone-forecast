@@ -1,0 +1,157 @@
+// Rutas en moto: por dónde vas, a qué hora pasas por cada sitio y qué tiempo
+// hace ALLÍ y ENTONCES. El tiempo se mira en unos pocos puntos del recorrido
+// (como las trazas de los trabajos: el modelo tiene celdas de pocos km) y
+// cada punto se juzga en la hora a la que llegas a él, con el semáforo de la
+// moto (el de construirPrevision con uso 'moto').
+
+import { distanciaKm, limpiarPuntos, longitudKm } from './traza.js';
+
+export const MAXIMO_RUTAS = 30;
+export const MAX_MUESTRAS_RUTA = 12;
+const HORA = 3600000;
+
+// Una ruta marcada a mano (tocando el mapa o buscando sitios) va en línea
+// recta entre paradas, y la carretera nunca es recta: en España la distancia
+// por carretera es de media un 20-40 % más larga que la recta (índice de
+// rodeo de la red de carreteras). Se toma 1,3. Un GPX ya sigue la carretera.
+export const RODEO_A_MANO = 1.3;
+
+// La DGT recomienda parar cada 2 horas (o cada 200 km) unos 15-20 minutos.
+export const DESCANSO_CADA_H = 2;
+export const DESCANSO_MIN = 15;
+
+const GRAVEDAD = { ok: 0, 'sin-dato': 0, precaucion: 1, no: 2 };
+
+/**
+ * @param {{nombre?: string, puntos: object[], velocidad?: number, fuente?: 'mapa'|'fichero', paradas?: string[]}} d
+ *   paradas: el nombre de cada punto marcado a mano (para enseñarlo en la ruta).
+ */
+export function crearRuta({ nombre = '', puntos, velocidad = 90, fuente = 'mapa', paradas = [] }, ahora = Date.now()) {
+  const limpios = limpiarPuntos(puntos);
+  const fichero = fuente === 'fichero';
+  return {
+    id: `r${ahora.toString(36)}${Math.round(Math.random() * 1e6).toString(36)}`,
+    nombre: String(nombre || '').trim().slice(0, 80) || 'Ruta sin nombre',
+    puntos: limpios,
+    velocidad: Math.round(Math.min(130, Math.max(30, Number(velocidad) || 90))),
+    fuente: fichero ? 'fichero' : 'mapa',
+    paradas: fichero ? [] : (Array.isArray(paradas) ? paradas : []).slice(0, limpios.length).map((x) => String(x ?? '').slice(0, 80)),
+    creada: ahora,
+  };
+}
+
+/** Las rutas guardadas que valen (lo que llega de una copia o de lo guardado, validado). */
+export function rutasValidas(lista) {
+  if (!Array.isArray(lista)) return [];
+  return lista
+    .filter((r) => r && typeof r.id === 'string' && /^[\w.-]{1,40}$/.test(r.id) && Array.isArray(r.puntos))
+    .map((r) => ({
+      id: r.id,
+      nombre: String(r.nombre ?? '').slice(0, 80) || 'Ruta sin nombre',
+      puntos: limpiarPuntos(r.puntos),
+      velocidad: Math.round(Math.min(130, Math.max(30, Number(r.velocidad) || 90))),
+      fuente: r.fuente === 'fichero' ? 'fichero' : 'mapa',
+      paradas: (Array.isArray(r.paradas) ? r.paradas : []).map((x) => String(x ?? '').slice(0, 80)),
+      creada: Number.isFinite(r.creada) ? r.creada : 0,
+    }))
+    .filter((r) => r.puntos.length >= 2)
+    .slice(0, MAXIMO_RUTAS);
+}
+
+/** Kilómetros por carretera (estimados si la ruta es a mano). */
+export function kmRuta(ruta) {
+  return longitudKm(ruta.puntos) * (ruta.fuente === 'fichero' ? 1 : RODEO_A_MANO);
+}
+
+/** Horas desde la salida hasta el km dado, con los descansos de la DGT. */
+export function horasHasta(km, velocidad) {
+  const rodando = km / velocidad;
+  const paradas = Math.floor(rodando / DESCANSO_CADA_H - 1e-9);
+  return rodando + Math.max(0, paradas) * (DESCANSO_MIN / 60);
+}
+
+/**
+ * Los puntos del recorrido en los que se mira el tiempo, repartidos a lo
+ * largo, con el primero y el último, y el km (por carretera) de cada uno.
+ * @returns {{lat: number, lon: number, km: number}[]}
+ */
+export function muestrasRuta(ruta) {
+  const pts = ruta.puntos;
+  const factor = ruta.fuente === 'fichero' ? 1 : RODEO_A_MANO;
+  const total = longitudKm(pts);
+  if (total === 0) return [{ ...pts[0], km: 0 }];
+  // Uno cada 10 km como poco (menos no aporta: celdas de pocos km), y no más de MAX_MUESTRAS_RUTA.
+  const n = Math.max(2, Math.min(MAX_MUESTRAS_RUTA, Math.floor(total / 10) + 1));
+  const objetivos = Array.from({ length: n }, (_, i) => (total * i) / (n - 1));
+  const salida = [];
+  let acumulado = 0;
+  let k = 0;
+  for (let i = 1; i < pts.length && k < n; i++) {
+    const d = distanciaKm(pts[i - 1], pts[i]);
+    while (k < n && objetivos[k] <= acumulado + d + 1e-9) {
+      const f = d > 0 ? (objetivos[k] - acumulado) / d : 0;
+      const a = pts[i - 1];
+      const b = pts[i];
+      salida.push({ lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, km: objetivos[k] * factor });
+      k++;
+    }
+    acumulado += d;
+  }
+  while (salida.length < n) salida.push({ ...pts.at(-1), km: total * factor });
+  return salida.map((m) => ({ lat: Math.round(m.lat * 1e4) / 1e4, lon: Math.round(m.lon * 1e4) / 1e4, km: m.km }));
+}
+
+function horaEn(p, ms) {
+  return p.horas.find((h) => ms >= h.ms && ms < h.ms + HORA) ?? null;
+}
+
+/**
+ * El recorrido saliendo a una hora: cada punto, juzgado en la hora en que pasas.
+ * @param {object} ruta
+ * @param {{lat: number, lon: number, km: number}[]} muestras  muestrasRuta(ruta)
+ * @param {object[]} previsiones  una construirPrevision() (uso 'moto') por muestra, en orden
+ * @param {number} salida  ms
+ * @returns {{salida: number, llegada: number, estado: string, completo: boolean,
+ *   tramos: Array<{km: number, ms: number, lat: number, lon: number, estado: string, hora: object|null, malos: object[]}>,
+ *   motivos: string[]}}
+ */
+export function recorrido(ruta, muestras, previsiones, salida) {
+  const tramos = muestras.map((m, i) => {
+    const ms = salida + horasHasta(m.km, ruta.velocidad) * HORA;
+    const h = previsiones[i] ? horaEn(previsiones[i], ms) : null;
+    const estado = h ? h.estado : 'sin-dato';
+    return { km: m.km, ms, lat: m.lat, lon: m.lon, estado, hora: h, malos: h ? h.factores.filter((f) => f.estado === estado && estado !== 'ok') : [] };
+  });
+  const completo = tramos.every((t) => t.hora);
+  const peor = tramos.reduce((e, t) => (GRAVEDAD[t.estado] > GRAVEDAD[e] ? t.estado : e), 'ok');
+  const motivos = [...new Set(tramos.filter((t) => t.estado === peor && peor !== 'ok').flatMap((t) => t.malos.map((f) => f.nombre)))];
+  return { salida, llegada: tramos.at(-1).ms, estado: completo ? peor : 'sin-dato', completo, tramos, motivos };
+}
+
+// Cuánto «cuesta» un recorrido: primero el peor tramo; luego cuántos tramos no
+// están en verde (mejor una lluvia corta que media ruta mojada).
+function coste(r) {
+  return GRAVEDAD[r.estado] * 1000 + r.tramos.reduce((s, t) => s + GRAVEDAD[t.estado], 0);
+}
+
+/**
+ * La mejor hora de salida de cada día (en punto), de la hora en curso en adelante,
+ * mientras la previsión cubra la ruta entera. A igual coste, la más temprana.
+ * @returns {Array<{clave: string, mejor: object, salidas: object[]}>}  salidas: todas las del día, en orden
+ */
+export function mejoresSalidas(ruta, muestras, previsiones, ahora = Date.now()) {
+  const base = previsiones[0];
+  if (!base) return [];
+  const desde = Math.floor(ahora / HORA) * HORA;
+  return base.dias
+    .map((dia) => {
+      const salidas = dia.horas
+        .filter((h) => h.ms >= desde)
+        .map((h) => recorrido(ruta, muestras, previsiones, h.ms))
+        .filter((r) => r.completo);
+      if (!salidas.length) return null;
+      const mejor = salidas.reduce((a, b) => (coste(b) < coste(a) ? b : a));
+      return { clave: dia.clave, mejor, salidas };
+    })
+    .filter(Boolean);
+}

@@ -32,6 +32,31 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Planificador de trabajos** (0.40.0 → 0.42.0): lugar, permiso, horario y
   jornadas; elige los mejores días; trazas y varios puntos (KML, KMZ de DJI
   Pilot, GPX) y trabajos que no se solapan.
+- **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
+  con la mejor hora de salida según el tiempo por el camino.
+
+## 0.48.0 · 19-12-2026
+
+- **Modo moto.** En Ajustes, «Uso de la app» → **Moto**, y la app cambia
+  entera: color verde azulado, título «Moto Forecast» y el semáforo dice
+  «Buen momento para rodar», «Rueda con precaución» o «Mejor no salir».
+  Desaparece lo del dron (zonas de ENAIRE, satélites, Kp, trabajos, diario,
+  planes). Para volver, «Uso de la app» → Dron: todo lo tuyo sigue ahí.
+- **Lo que mira en moto:** viento y rachas (a partir de 39 y 50 km/h,
+  Beaufort y avisos de AEMET), lluvia y asfalto mojado (también si ha llovido
+  hace poco), tormentas, **hielo en la carretera** (bajo 3 °C, como avisa la
+  DGT), **frío en marcha** (la sensación térmica a tu velocidad de crucero:
+  a 4 °C y 90 km/h se sienten −4 °C), calor fuerte, niebla y noche.
+- **Rutas.** Pestaña nueva en moto. Marca la ruta tocando el mapa,
+  buscando pueblos o importando un GPX, KML o KMZ de tu app de rutas.
+  La app mira el tiempo a lo largo del camino **a la hora a la que pasarás
+  por cada sitio** (con una parada de 15 min cada 2 h). Te dice:
+  - cómo te va si sales ahora y a qué hora llegas;
+  - la **mejor hora para salir** cada día de la semana;
+  - qué pasa si sales a otra hora;
+  - tramo a tramo, dónde y cuándo empieza lo malo.
+- La velocidad de crucero se elige arriba (40–130 km/h) y cada ruta tiene la
+  suya. Las rutas van en la copia de seguridad.
 
 ## 0.47.1 · 18-12-2026
 

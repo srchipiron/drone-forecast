@@ -1424,6 +1424,8 @@ try {
     assert.equal(await tarjeta.locator('.mapa-ruta-tarjeta').getAttribute('data-marca-prueba'), '1', 'es el mismo mapa, con su zoom');
     const clasesManana = await tarjeta.locator('.mapa-ruta-tarjeta .ruta-trozo').evaluateAll((xs) => xs.map((x) => x.getAttribute('class')));
     assert.deepEqual(clasesManana, ['ruta-trozo t-ok'], 'saliendo por la mañana, toda la ruta en verde');
+    // Tramo a tramo, de dónde te da el viento: la ruta baja hacia el SSO y el viento es de levante.
+    assert.match(await tarjeta.locator('.ruta-tramos').textContent(), /viento \d+ km\/h de costado por la izquierda/);
     assert.equal(await pm.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:rutas')).length), 1);
 
     // Al recargar sigue en moto y con su ruta.

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
-import { RODEO_A_MANO, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rutasValidas } from '../src/motor/ruta.js';
+import { RODEO_A_MANO, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rumbo, rutasValidas } from '../src/motor/ruta.js';
 import { longitudKm } from '../src/motor/traza.js';
 import { AHORA, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
 
@@ -114,4 +114,32 @@ test('trozosRuta: la línea, cortada donde cambia el tiempo y sin huecos', async
   assert.equal(tg[0].puntos.length + tg[1].puntos.length, 11 + 2, 'los 11 puntos más el corte, repetido en los dos');
   // Sin previsión: la línea entera, en gris.
   assert.deepEqual(trozosRuta(gpx, null).map((x) => x.estado), ['sin-dato']);
+});
+
+test('rumbo de cada punto y viento de costado en el recorrido', () => {
+  assert.equal(Math.round(rumbo({ lat: 40, lon: -3 }, { lat: 41, lon: -3 })), 0, 'al norte');
+  assert.equal(Math.round(rumbo({ lat: 40, lon: -3 }, { lat: 40, lon: -2 })), 90, 'al este');
+  assert.equal(Math.round(rumbo({ lat: 40, lon: -3 }, { lat: 39, lon: -3 })), 180, 'al sur');
+  // Una L: 30 km al norte y luego 30 km al oeste. El rumbo de cada punto es
+  // el del tramo en el que está (no el del segmento siguiente).
+  const L = crearRuta({ puntos: [{ lat: 40, lon: -3.7 }, { lat: 40.27, lon: -3.7 }, { lat: 40.27, lon: -4.053 }], fuente: 'fichero' }, AHORA);
+  const m = muestrasRuta(L);
+  assert.equal(m.length, 6, 'unos 60 km: un punto cada 12 km');
+  assert.equal(m[1].rumbo, 0, 'subiendo, al norte');
+  assert.equal(m[4].rumbo, 270, 'después, al oeste');
+  assert.equal(m[0].rumbo, 0, 'la salida, hacia donde arrancas');
+  assert.equal(m.at(-1).rumbo, 270, 'la llegada, hacia donde llegas');
+  // Viento del oeste con rachas de 47 km/h (verde en el semáforo de la hora):
+  // subiendo te da de costado, después de cara.
+  const ps = previsiones(m, () => ({ viento: 5, racha: 13 }));
+  const salida = Math.floor(AHORA / H) * H + 2 * H;
+  const r = recorrido(L, m, ps, salida);
+  assert.equal(r.tramos[1].hora.estado, 'ok', 'la hora en sí es verde');
+  assert.equal(r.tramos[1].estado, 'precaucion', 'de costado, precaución');
+  assert.equal(r.tramos[1].lateral.valor, '47 km/h por la izquierda');
+  assert.deepEqual(r.tramos[1].malos.map((f) => f.id), ['lateral']);
+  assert.equal(r.tramos[4].estado, 'ok', 'de cara no te saca del carril');
+  assert.equal(r.tramos[4].lateral.valor, 'de cara');
+  assert.equal(r.estado, 'precaucion');
+  assert.deepEqual(r.motivos, ['Viento de costado']);
 });

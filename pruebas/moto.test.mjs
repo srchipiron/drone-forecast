@@ -93,3 +93,27 @@ test('compartir y diagnóstico hablan de moto en modo moto', async () => {
   const d = informeDiagnostico({ version: '1', lugar: null, ajustes: p.ajustes, prevision: p, meteo: { descargado: 0, horas: 0, elevacion: null }, kp: { tramos: 0 }, orbitas: { total: 0, origen: null, actualizado: null }, error: '', rutas: 2, ahora: AHORA });
   assert.match(d, /Uso MOTO · 90 km\/h · 2 rutas/);
 });
+
+test('viento relativo a la marcha: de cara, de cola y de costado', async () => {
+  const { vientoRelativo, fLateral } = await import('../src/motor/moto.js');
+  // Viento del oeste (270°).
+  assert.equal(vientoRelativo(270, 270).lado, 'cara', 'yendo al oeste te da de cara');
+  assert.equal(vientoRelativo(270, 90).lado, 'cola', 'yendo al este, a favor');
+  assert.equal(vientoRelativo(270, 0).lado, 'izquierda', 'yendo al norte, por la izquierda');
+  assert.equal(vientoRelativo(270, 180).lado, 'derecha', 'yendo al sur, por la derecha');
+  assert.ok(Math.abs(vientoRelativo(270, 0).cruce - 1) < 1e-9);
+  assert.ok(vientoRelativo(270, 270).cruce < 1e-9);
+  assert.ok(Math.abs(vientoRelativo(10, 350).cruce - Math.sin(Math.PI / 9)) < 1e-9, 'cruza el norte sin saltos');
+  assert.equal(vientoRelativo(270, null), null);
+  // 13 m/s de racha = 47 km/h: de costado pide precaución; de cara, no.
+  const h = { dir10: 270, racha10: 13, viento10: 5 };
+  assert.equal(fLateral(h, 0).estado, 'precaucion');
+  assert.equal(fLateral(h, 0).valor, '47 km/h por la izquierda');
+  assert.equal(fLateral(h, 270).estado, 'ok');
+  assert.equal(fLateral(h, 270).valor, 'de cara');
+  // A 45°, solo cuenta la parte que cruza: 47 × 0,71 = 33 km/h, verde.
+  assert.equal(fLateral(h, 315).estado, 'ok');
+  // 18 m/s (65 km/h) de costado: temporal, mejor no salir.
+  assert.equal(fLateral({ ...h, racha10: 18 }, 180).estado, 'no');
+  assert.equal(fLateral({ dir10: null, racha10: 18 }, 0), null, 'sin dirección no se juzga');
+});

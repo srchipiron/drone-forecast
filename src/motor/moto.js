@@ -156,3 +156,50 @@ export function evaluarHoraMoto(h, ctx) {
   const factores = [fViento(h, ctx), fRachas(h, ctx), fLluvia(h), fTormenta(h), fAsfalto(h), fFrio(h, ctx), fCalor(h), fVisibilidad(h), fLuz(h)].filter(Boolean);
   return { factores, estado: peor(factores) };
 }
+
+// ---------- Viento según hacia dónde vas (rutas) ----------
+
+// En una ruta se sabe hacia dónde vas en cada punto, y lo que tira la moto
+// de su carril es el viento de COSTADO: la parte de la racha que cruza la
+// marcha. Se juzga con la escala Beaufort, como el viento medio: fuerza 6
+// («viento fuerte», 39 km/h) ya desplaza la moto de lado; fuerza 8
+// («temporal», 62 km/h) de costado no se puede compensar inclinando. De cara
+// o de cola, esa misma racha frena o empuja, pero no te saca del carril.
+export const LATERAL_PRECAUCION = 39 / KMH;
+export const LATERAL_NO = 62 / KMH;
+
+/**
+ * De dónde te da el viento según tu rumbo.
+ * @param {number} desde  dirección meteorológica (de dónde viene), grados
+ * @param {number} rumbo  hacia dónde vas, grados
+ * @returns {{lado: 'cara'|'cola'|'derecha'|'izquierda', cruce: number}|null}  cruce: 0..1, la parte que cruza
+ */
+export function vientoRelativo(desde, rumbo) {
+  if (!Number.isFinite(desde) || !Number.isFinite(rumbo)) return null;
+  const rel = (((desde - rumbo) % 360) + 360) % 360;
+  const cruce = Math.abs(Math.sin((rel * Math.PI) / 180));
+  const lado = rel <= 45 || rel >= 315 ? 'cara' : rel >= 135 && rel <= 225 ? 'cola' : rel < 180 ? 'derecha' : 'izquierda';
+  return { lado, cruce };
+}
+
+const TEXTO_LADO = { cara: 'de cara', cola: 'a favor', derecha: 'por la derecha', izquierda: 'por la izquierda' };
+
+/**
+ * El viento de costado de una hora yendo con este rumbo (solo en rutas).
+ * null si no se sabe el rumbo o el viento.
+ */
+export function fLateral(h, rumbo, unidades = 'kmh') {
+  const rel = vientoRelativo(h.dir10, rumbo);
+  const r = Number.isFinite(h.racha10) ? h.racha10 : h.viento10;
+  if (!rel || !Number.isFinite(r)) return null;
+  const lateral = r * rel.cruce;
+  const estado = lateral >= LATERAL_NO ? 'no' : lateral >= LATERAL_PRECAUCION ? 'precaucion' : 'ok';
+  const valor = rel.lado === 'cara' || rel.lado === 'cola' ? `${TEXTO_LADO[rel.lado]}` : `${fmtViento(lateral, unidades)} ${TEXTO_LADO[rel.lado]}`;
+  const detalle =
+    estado === 'no'
+      ? 'Rachas de costado de temporal en este tramo: te sacan del carril. Espera o busca otra carretera'
+      : estado === 'precaucion'
+        ? 'Rachas de costado: inclina un poco hacia el viento, ojo al salir de túneles, trincheras y al adelantar camiones'
+        : '';
+  return factor('lateral', 'Viento de costado', estado, valor, detalle);
+}

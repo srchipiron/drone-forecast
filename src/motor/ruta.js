@@ -5,6 +5,7 @@
 // moto (el de construirPrevision con uso 'moto').
 
 import { distanciaKm, limpiarPuntos, longitudKm } from './traza.js';
+import { fLateral } from './moto.js';
 
 export const MAXIMO_RUTAS = 30;
 export const MAX_MUESTRAS_RUTA = 12;
@@ -70,16 +71,45 @@ export function horasHasta(km, velocidad) {
   return rodando + Math.max(0, paradas) * (DESCANSO_MIN / 60);
 }
 
+/** Rumbo inicial de a hacia b, en grados (0 = norte, 90 = este). */
+export function rumbo(a, b) {
+  const rad = Math.PI / 180;
+  const y = Math.sin((b.lon - a.lon) * rad) * Math.cos(b.lat * rad);
+  const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lon - a.lon) * rad);
+  return ((Math.atan2(y, x) / rad) + 360) % 360;
+}
+
+// El rumbo en un punto de la traza: el de unos km alrededor (de ~1 km antes a
+// ~1 km después), no el del último segmento, que en un GPX puede ser de
+// pocos metros y apuntar a cualquier lado en una curva cerrada.
+const TRAMO_RUMBO_KM = 1;
+function rumboEn(pts, kms, km) {
+  const punto = (objetivo) => {
+    const k = Math.max(0, Math.min(objetivo, kms.at(-1)));
+    let i = 1;
+    while (i < pts.length - 1 && kms[i] < k) i++;
+    const d = kms[i] - kms[i - 1];
+    const f = d > 0 ? (k - kms[i - 1]) / d : 0;
+    return { lat: pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * f, lon: pts[i - 1].lon + (pts[i].lon - pts[i - 1].lon) * f };
+  };
+  const a = punto(km - TRAMO_RUMBO_KM);
+  const b = punto(km + TRAMO_RUMBO_KM);
+  return distanciaKm(a, b) > 0.01 ? Math.round(rumbo(a, b)) : null;
+}
+
 /**
  * Los puntos del recorrido en los que se mira el tiempo, repartidos a lo
- * largo, con el primero y el último, y el km (por carretera) de cada uno.
- * @returns {{lat: number, lon: number, km: number}[]}
+ * largo, con el primero y el último, el km (por carretera) de cada uno y el
+ * rumbo que llevas al pasar (para el viento de costado).
+ * @returns {{lat: number, lon: number, km: number, rumbo: number|null}[]}
  */
 export function muestrasRuta(ruta) {
   const pts = ruta.puntos;
   const factor = ruta.fuente === 'fichero' ? 1 : RODEO_A_MANO;
   const total = longitudKm(pts);
-  if (total === 0) return [{ ...pts[0], km: 0 }];
+  if (total === 0) return [{ lat: pts[0].lat, lon: pts[0].lon, km: 0, rumbo: null }];
+  const kms = [0];
+  for (let i = 1; i < pts.length; i++) kms.push(kms[i - 1] + distanciaKm(pts[i - 1], pts[i]));
   // Uno cada 10 km como poco (menos no aporta: celdas de pocos km), y no más de MAX_MUESTRAS_RUTA.
   const n = Math.max(2, Math.min(MAX_MUESTRAS_RUTA, Math.floor(total / 10) + 1));
   const objetivos = Array.from({ length: n }, (_, i) => (total * i) / (n - 1));
@@ -98,7 +128,7 @@ export function muestrasRuta(ruta) {
     acumulado += d;
   }
   while (salida.length < n) salida.push({ ...pts.at(-1), km: total * factor });
-  return salida.map((m) => ({ lat: Math.round(m.lat * 1e4) / 1e4, lon: Math.round(m.lon * 1e4) / 1e4, km: m.km }));
+  return salida.map((m) => ({ lat: Math.round(m.lat * 1e4) / 1e4, lon: Math.round(m.lon * 1e4) / 1e4, km: m.km, rumbo: rumboEn(pts, kms, m.km / factor) }));
 }
 
 function horaEn(p, ms) {
@@ -119,8 +149,12 @@ export function recorrido(ruta, muestras, previsiones, salida) {
   const tramos = muestras.map((m, i) => {
     const ms = salida + horasHasta(m.km, ruta.velocidad) * HORA;
     const h = previsiones[i] ? horaEn(previsiones[i], ms) : null;
-    const estado = h ? h.estado : 'sin-dato';
-    return { km: m.km, ms, lat: m.lat, lon: m.lon, estado, hora: h, malos: h ? h.factores.filter((f) => f.estado === estado && estado !== 'ok') : [] };
+    if (!h) return { km: m.km, ms, lat: m.lat, lon: m.lon, rumbo: m.rumbo ?? null, estado: 'sin-dato', hora: null, lateral: null, malos: [] };
+    // El semáforo de la hora, más el viento de costado según hacia dónde vas.
+    const lateral = fLateral(h, m.rumbo, previsiones[i].ajustes?.unidades);
+    const factores = lateral ? [...h.factores, lateral] : h.factores;
+    const estado = lateral && GRAVEDAD[lateral.estado] > GRAVEDAD[h.estado] ? lateral.estado : h.estado;
+    return { km: m.km, ms, lat: m.lat, lon: m.lon, rumbo: m.rumbo ?? null, estado, hora: h, lateral, malos: factores.filter((f) => f.estado === estado && estado !== 'ok') };
   });
   const completo = tramos.every((t) => t.hora);
   const peor = tramos.reduce((e, t) => (GRAVEDAD[t.estado] > GRAVEDAD[e] ? t.estado : e), 'ok');

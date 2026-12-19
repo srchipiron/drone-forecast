@@ -35,6 +35,18 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.50.0 · 19-12-2026
+
+- **Viento de costado en tus rutas.** En una ruta la app sabe hacia dónde
+  vas en cada tramo, y lo que saca la moto del carril es el viento que te da
+  de lado, no el de cara. Ahora cada tramo mira la parte de las rachas que
+  cruza tu marcha: desde 39 km/h de costado pide precaución, y desde 62 km/h
+  dice «mejor no salir» (escala Beaufort: viento fuerte y temporal). Así,
+  una misma racha puede ser verde en el tramo en que te da de cara y naranja
+  en el siguiente, al girar. Se ve en el mapa y en «Tramo a tramo», que
+  ahora dice de dónde te da el viento: de cara, a favor o de costado por la
+  izquierda o la derecha.
+
 ## 0.49.0 · 19-12-2026
 
 - **Tus rutas en el mapa, por colores.** En cada ruta, «Ver en el mapa»

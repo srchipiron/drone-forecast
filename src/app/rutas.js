@@ -3,6 +3,7 @@
 // El juicio de cada hora es el de construirPrevision (uso 'moto'); aquí solo
 // se descarga, se guarda y se pinta. Todo lo de fuera, escapado con `esc`.
 
+import { vientoRelativo } from '../motor/moto.js';
 import { construirPrevision } from '../motor/prevision.js';
 import { MAXIMO_RUTAS, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rutasValidas, trozosRuta } from '../motor/ruta.js';
 import { MAX_PUNTOS, centroDe, leerTraza, zoomParaVer } from '../motor/traza.js';
@@ -17,6 +18,8 @@ const $ = (s) => document.querySelector(s);
 const REFRESCO = 30 * 60000;
 const SIMBOLO = { ok: '✓', precaucion: '!', no: '✕', 'sin-dato': '–' };
 const ESTADO = { ok: 'Buen momento', precaucion: 'Con precaución', no: 'Mejor no salir', 'sin-dato': 'Sin previsión' };
+// De dónde te da el viento en cada tramo, según hacia dónde vas.
+const LADO = { cara: 'de cara', cola: 'a favor', derecha: 'de costado por la derecha', izquierda: 'de costado por la izquierda' };
 const VELOCIDADES = [40, 50, 60, 70, 80, 90, 100, 110, 120];
 
 /**
@@ -91,7 +94,7 @@ export function crearRutasUI({ esc, ajustes }) {
       .map((t, i) => {
         const h = t.hora;
         const datosHora = h
-          ? [Number.isFinite(h.temp) ? `${Math.round(h.temp)} °C` : '', Number.isFinite(h.viento10) ? `viento ${fmtViento(h.viento10, u)}` : '', Number.isFinite(h.probLluvia) ? `lluvia ${h.probLluvia}%` : '']
+          ? [Number.isFinite(h.temp) ? `${Math.round(h.temp)} °C` : '', Number.isFinite(h.viento10) ? `viento ${fmtViento(h.viento10, u)}${LADO[vientoRelativo(h.dir10, t.rumbo)?.lado] ? ` ${LADO[vientoRelativo(h.dir10, t.rumbo).lado]}` : ''}` : '', Number.isFinite(h.probLluvia) ? `lluvia ${h.probLluvia}%` : '']
               .filter(Boolean)
               .join(' · ')
           : 'sin previsión para esa hora';

@@ -27,7 +27,7 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
   const svgFlechas = caja.querySelector('.mapa-flechas');
   const svgRuta = caja.querySelector('.mapa-ruta');
   /** @type {{puntos: {lat: number, lon: number}[], linea: boolean}} */
-  let ruta = { puntos: [], linea: false };
+  let ruta = { puntos: [], linea: false, trozos: [] };
   /** @type {{lat: number, lon: number, rumbo: number, texto: string, clase: string}[]} */
   let flechas = [];
   /** @type {{oeste: number, este: number, sur: number, norte: number, opacidad: number}[]} */
@@ -151,18 +151,33 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
     svgRuta.setAttribute('width', String(Math.round(ancho)));
     svgRuta.setAttribute('height', String(Math.round(alto)));
     const hijos = [];
-    if (ruta.linea && ruta.puntos.length > 1) {
+    const d = (pts) => rutaAnillos([pts.map((p) => [p.lon, p.lat])], c.x, c.y, zoom, ancho, alto, false);
+    if (ruta.trozos.length) {
+      // Por tramos, con el color de su estado: debajo, un borde claro que la
+      // separa del mapa; encima, cada trozo con su color y su trazo.
+      const borde = document.createElementNS(SVG, 'path');
+      borde.setAttribute('class', 'ruta-borde');
+      borde.setAttribute('d', ruta.trozos.map((t) => d(t.puntos)).join(' '));
+      hijos.push(borde);
+      for (const t of ruta.trozos) {
+        const trozo = document.createElementNS(SVG, 'path');
+        trozo.setAttribute('class', `ruta-trozo t-${t.estado}`);
+        trozo.setAttribute('d', d(t.puntos));
+        hijos.push(trozo);
+      }
+    } else if (ruta.linea && ruta.puntos.length > 1) {
       const linea = document.createElementNS(SVG, 'path');
       linea.setAttribute('class', 'ruta-linea');
-      linea.setAttribute('d', rutaAnillos([ruta.puntos.map((p) => [p.lon, p.lat])], c.x, c.y, zoom, ancho, alto, false));
+      linea.setAttribute('d', d(ruta.puntos));
       hijos.push(linea);
     }
     // Con muchos (una traza importada), solo el primero y el último.
-    const marcas = ruta.puntos.length > 30 ? [ruta.puntos[0], ruta.puntos.at(-1)] : ruta.puntos;
+    // Por tramos, solo salida y llegada, en neutro: el color es del tiempo.
+    const marcas = ruta.puntos.length > 30 || ruta.trozos.length ? [ruta.puntos[0], ruta.puntos.at(-1)] : ruta.puntos;
     marcas.forEach((p) => {
       const t = aTesela(p.lat, p.lon, zoom);
       const punto = document.createElementNS(SVG, 'circle');
-      punto.setAttribute('class', 'ruta-punto');
+      punto.setAttribute('class', ruta.trozos.length ? 'ruta-punto ruta-extremo' : 'ruta-punto');
       punto.setAttribute('cx', ((t.x - c.x) * TAM + ancho / 2).toFixed(1));
       punto.setAttribute('cy', ((t.y - c.y) * TAM + alto / 2).toFixed(1));
       punto.setAttribute('r', '6');
@@ -244,9 +259,12 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
       flechas = nuevas;
       pintar();
     },
-    /** Pinta una traza (linea) o varios puntos (sustituye a lo anterior). */
-    ponerRuta(puntos, linea) {
-      ruta = { puntos, linea };
+    /**
+     * Pinta una traza (linea) o varios puntos (sustituye a lo anterior). Con
+     * trozos ({estado, puntos}[]), la línea va por tramos con su color.
+     */
+    ponerRuta(puntos, linea, trozos = []) {
+      ruta = { puntos, linea, trozos };
       pintar();
     },
     /** Lleva la vista a este punto con este zoom. */

@@ -1138,3 +1138,20 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 .ruta-tramos small { display: block; color: var(--suave); }
 .ruta-otra { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
 .ruta-paradas { margin: 0; padding-left: 1.4rem; font-size: 0.9rem; display: grid; gap: 0.2rem; }
+
+/* La ruta en el mapa, por tramos. Las teselas son siempre claras: colores
+   fijos y oscuros, y un trazo distinto por estado para no depender solo del
+   color (continuo, rayas largas, puntos gruesos). */
+.mapa-ruta-tarjeta { height: 280px; }
+.ruta-borde { fill: none; stroke: #ffffff; stroke-width: 9; stroke-linejoin: round; stroke-linecap: round; opacity: 0.9; }
+.ruta-trozo { fill: none; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round; }
+.ruta-trozo.t-ok { stroke: #15803d; }
+.ruta-trozo.t-precaucion { stroke: #c2410c; stroke-dasharray: 12 7; stroke-linecap: butt; }
+.ruta-trozo.t-no { stroke: #b91c1c; stroke-width: 7; stroke-dasharray: 1 10; }
+.ruta-trozo.t-sin-dato { stroke: #6b7280; stroke-dasharray: 4 6; }
+.leyenda-ruta { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; margin: 0.4rem 0 0; font-size: 0.85rem; }
+.leyenda-ruta span::before { content: ''; display: inline-block; width: 1.8rem; height: 0; margin-right: 0.35rem; vertical-align: middle; border-top: 5px solid; }
+.leyenda-ruta .l-ok::before { border-top-color: var(--ok); }
+.leyenda-ruta .l-precaucion::before { border-top: 5px dashed var(--precaucion); }
+.leyenda-ruta .l-no::before { border-top: 6px dotted var(--no); }
+.ruta-punto.ruta-extremo { fill: #1f2937; }

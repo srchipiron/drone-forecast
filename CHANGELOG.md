@@ -35,6 +35,15 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.49.0 · 19-12-2026
+
+- **Tus rutas en el mapa, por colores.** En cada ruta, «Ver en el mapa»
+  enseña el recorrido con cada tramo del color del tiempo que tendrás al
+  pasar por él: verde (buen momento), naranja a rayas (con precaución) y
+  rojo a puntos (mejor no salir). Al elegir otra hora de salida, los
+  colores cambian en el mismo mapa, sin perder el zoom ni lo que lo hayas
+  movido. Se ve de un vistazo dónde te pilla la lluvia o el hielo.
+
 ## 0.48.0 · 19-12-2026
 
 - **Modo moto.** En Ajustes, «Uso de la app» → **Moto**, y la app cambia

@@ -155,3 +155,52 @@ export function mejoresSalidas(ruta, muestras, previsiones, ahora = Date.now()) 
     })
     .filter(Boolean);
 }
+
+/**
+ * La línea de la ruta partida en trozos, cada uno con el estado del punto de
+ * previsión más cercano a lo largo del camino (la frontera entre dos puntos,
+ * a mitad de camino entre ellos). Los trozos seguidos del mismo estado van
+ * juntos, y comparten el punto en que se tocan: la línea no tiene huecos.
+ * @param {object} ruta
+ * @param {{tramos: Array<{km: number, estado: string}>}} r  un recorrido()
+ * @returns {Array<{estado: string, puntos: {lat: number, lon: number}[]}>}
+ */
+export function trozosRuta(ruta, r) {
+  const pts = ruta.puntos;
+  const tramos = r?.tramos ?? [];
+  if (pts.length < 2 || !tramos.length) return pts.length > 1 ? [{ estado: 'sin-dato', puntos: pts.map(({ lat, lon }) => ({ lat, lon })) }] : [];
+  const factor = ruta.fuente === 'fichero' ? 1 : RODEO_A_MANO;
+  // Fronteras en km de línea (los km de los tramos son por carretera).
+  const fronteras = tramos.slice(1).map((t, i) => (tramos[i].km + t.km) / 2 / factor);
+  const estadoEn = (km) => {
+    let i = 0;
+    while (i < fronteras.length && km >= fronteras[i]) i++;
+    return tramos[i].estado;
+  };
+  const trozos = [];
+  const anadir = (estado, a, b) => {
+    const ultimo = trozos.at(-1);
+    if (ultimo && ultimo.estado === estado) ultimo.puntos.push(b);
+    else trozos.push({ estado, puntos: [a, b] });
+  };
+  let acumulado = 0;
+  for (let j = 1; j < pts.length; j++) {
+    const a = { lat: pts[j - 1].lat, lon: pts[j - 1].lon };
+    const b = { lat: pts[j].lat, lon: pts[j].lon };
+    const d = distanciaKm(a, b);
+    // Se corta el segmento en cada frontera que caiga dentro.
+    let desde = a;
+    let kmDesde = acumulado;
+    for (const f of fronteras) {
+      if (f <= acumulado || f >= acumulado + d) continue;
+      const k = (f - acumulado) / d;
+      const corte = { lat: a.lat + (b.lat - a.lat) * k, lon: a.lon + (b.lon - a.lon) * k };
+      anadir(estadoEn((kmDesde + f) / 2), desde, corte);
+      desde = corte;
+      kmDesde = f;
+    }
+    anadir(estadoEn((kmDesde + acumulado + d) / 2), desde, b);
+    acumulado += d;
+  }
+  return trozos;
+}

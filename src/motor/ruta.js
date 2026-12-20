@@ -5,6 +5,7 @@
 // moto (el de construirPrevision con uso 'moto').
 
 import { distanciaKm, limpiarPuntos, longitudKm } from './traza.js';
+import { fmtHora } from './unidades.js';
 import { fLateral, fSolDeCara } from './moto.js';
 
 export const MAXIMO_RUTAS = 30;
@@ -241,4 +242,32 @@ export function trozosRuta(ruta, r) {
     acumulado += d;
   }
   return trozos;
+}
+
+const MARCA = { ok: '✓', precaucion: '!', no: '✕', 'sin-dato': '–' };
+const PALABRA = { ok: 'buen momento', precaucion: 'con precaución', no: 'mejor no salir', 'sin-dato': 'sin previsión' };
+
+/**
+ * El texto para compartir una ruta (con quien sales a rodar): cómo va si
+ * salís ahora o a la hora elegida, la mejor salida de cada día y dónde
+ * empieza lo malo.
+ * @param {object} ruta
+ * @param {object} r  recorrido() de la salida que se enseña
+ * @param {Array<{clave: string, mejor: object}>} dias  mejoresSalidas()
+ * @param {{zona: string, elegida: boolean, url?: string}} op
+ */
+export function textoRuta(ruta, r, dias, { zona, elegida = false, url = '' }) {
+  const hora = (ms) => fmtHora(ms, zona);
+  const dia = (ms) => new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', timeZone: zona }).format(new Date(ms));
+  const total = kmRuta(ruta);
+  const min = Math.round(horasHasta(total, ruta.velocidad) * 60);
+  const dur = min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ` ${String(min % 60).padStart(2, '0')} min` : ''}`;
+  const l = [`🏍️ ${ruta.nombre} · ${Math.round(total)} km · ${dur} a ${ruta.velocidad} km/h`];
+  const cuando = elegida ? `Saliendo el ${dia(r.salida)} a las ${hora(r.salida)}` : `Saliendo ahora (${hora(r.salida)})`;
+  l.push(`${cuando}: ${MARCA[r.estado]} ${PALABRA[r.estado]}, llegada hacia las ${hora(r.llegada)}`);
+  const primero = r.estado !== 'ok' ? r.tramos.find((t) => t.estado === r.estado) : null;
+  if (primero) l.push(`Ojo desde el km ${Math.round(primero.km)} (hacia las ${hora(primero.ms)}): ${r.motivos.join(', ').toLowerCase()}`);
+  if (dias.length) l.push(`Mejor salida: ${dias.slice(0, 3).map((d) => `${dia(d.mejor.salida)} ${hora(d.mejor.salida)} ${MARCA[d.mejor.estado]}`).join(' · ')}`);
+  if (url) l.push(url);
+  return l.join('\n');
 }

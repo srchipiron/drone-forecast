@@ -29,14 +29,36 @@ function una(geo, opciones) {
   return new Promise((resolver, fallar) => geo.getCurrentPosition(resolver, fallar, opciones));
 }
 
-// Primero rápida (red o última conocida); si se agota el tiempo, con el GPS
-// fino y más margen. Un permiso denegado no se reintenta: daría lo mismo.
+// Más de 300 m de error es una posición por antenas o wifi, no por GPS: con
+// las zonas de ENAIRE, que a veces se juegan en unos cientos de metros (el
+// borde de un CTR, la valla de un aeródromo), puede caer en el lado
+// equivocado. Entonces se pide el GPS fino; y si tampoco, se avisa.
+export const IMPRECISA = 300;
+
+// Primero rápida (red o una de hace menos de un minuto: antes valía una de
+// hace 10 min, y en coche eso son kilómetros); si se agota el tiempo o sale
+// imprecisa, con el GPS fino. Un permiso denegado no se reintenta.
 export async function pedirUbicacion(geo) {
   if (!geo) throw { code: 0, message: 'sin geolocalización' };
+  let rapida;
   try {
-    return await una(geo, { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+    rapida = await una(geo, { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 });
   } catch (e) {
     if (e?.code !== TIEMPO && e?.code !== NO_DISPONIBLE) throw e;
     return una(geo, { enableHighAccuracy: true, timeout: 30000, maximumAge: 0 });
   }
+  if (!(rapida?.coords?.accuracy > IMPRECISA)) return rapida;
+  try {
+    const fina = await una(geo, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+    return fina.coords.accuracy < rapida.coords.accuracy ? fina : rapida;
+  } catch {
+    return rapida; // mejor una aproximada que ninguna: se avisa al pintarla
+  }
+}
+
+// «±25 m», «±1,2 km»; nada si el navegador no lo dice.
+export function textoPrecision(metros) {
+  if (!Number.isFinite(metros) || metros <= 0) return '';
+  if (metros < 1000) return `±${Math.max(5, Math.round(metros / 5) * 5)} m`;
+  return `±${(metros / 1000).toLocaleString('es-ES', { maximumFractionDigits: 1 })} km`;
 }

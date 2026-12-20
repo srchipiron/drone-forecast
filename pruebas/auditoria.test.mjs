@@ -26,8 +26,10 @@ test('la lluvia y las rachas de Open-Meteo son de la hora anterior: caen en su h
   // La ventana de hoy no se come la hora de lluvia.
   const v = p.dias[0].ventana;
   assert.ok(v.fin <= hora(15).ms || v.inicio > hora(15).ms, 'la ventana no pasa por la hora de lluvia');
-  // La última hora se queda sin esos datos (no se inventan).
-  assert.equal(p.horas.at(-1).racha10, null);
+  // La última hora de la respuesta no tiene instante siguiente: sin lluvia ni
+  // rachas saldría verde sin serlo, así que no se enseña (0.52.0).
+  assert.equal(p.horas.at(-1).ms, (j.hourly.time.at(-2)) * 1000);
+  assert.ok(p.horas.every((h) => h.racha10 !== null), 'ninguna hora sin rachas');
 });
 
 test('una zona horaria que Intl no conoce no tumba la previsión', () => {
@@ -84,4 +86,18 @@ test('diario: una entrada sin longitud no vale', () => {
   const e = { id: 'a', ms: 1, lugar: { lat: 40 }, valoracion: 'bien', prevision: { estado: 'ok' } };
   assert.equal(diarioValido([e]).length, 0);
   assert.equal(diarioValido([{ ...e, lugar: { lat: 40, lon: -3 } }]).length, 1);
+});
+
+test('almacén roto: ajustes, lugar y favoritos no tumban el arranque', async () => {
+  const { lugarValido, favoritosValidos } = await import('../src/motor/copia.js');
+  for (const roto of [null, 'texto', 7, []]) {
+    const a = normalizarAjustes(roto);
+    assert.equal(typeof a, 'object');
+    assert.ok(a.personalizado && a.moto, `ajustes de partida con ${JSON.stringify(roto)}`);
+  }
+  assert.equal(lugarValido({ lat: 'x', lon: 1 }), null);
+  assert.equal(lugarValido(null), null);
+  assert.deepEqual(lugarValido({ nombre: 'Toledo', lat: 39.86, lon: -4.02 }), { nombre: 'Toledo', zona: '', lat: 39.86, lon: -4.02 });
+  assert.deepEqual(favoritosValidos({ no: 'lista' }), []);
+  assert.equal(favoritosValidos([null, { lat: 1, lon: 2 }, 'x']).length, 1);
 });

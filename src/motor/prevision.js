@@ -39,7 +39,15 @@ export const AJUSTES_INICIALES = {
   misDrones: [],
 };
 
+// La hora en curso cuenta para la ventana mientras le queden al menos 20 min:
+// lo que tarda montar, calibrar y despegar (o equiparse y arrancar la moto).
+// A las 12:55, «ventana 12:00-13:00» es una ventana que ya no se puede usar.
+const QUEDA_MINIMO = 20 * 60000;
+const aunSirve = (ahora) => (h) => h.ms + 3600000 - QUEDA_MINIMO > ahora;
+
 export function normalizarAjustes(a = {}) {
+  // Lo guardado puede venir roto (null, un texto…): se parte de los iniciales.
+  if (!a || typeof a !== 'object' || Array.isArray(a)) a = {};
   const r = { ...AJUSTES_INICIALES, ...a };
   r.personalizado = { ...AJUSTES_INICIALES.personalizado, ...(a.personalizado ?? {}) };
   r.moto = { ...AJUSTES_INICIALES.moto, ...(a.moto && typeof a.moto === 'object' ? a.moto : {}) };
@@ -175,7 +183,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
     .filter(([c]) => c >= hoy)
     .map(([clave, hs]) => {
       // Para hoy, la ventana se busca desde la hora en curso: una pasada no sirve.
-      const futuras = hs.filter((h) => h.ms + 3600000 > ahora);
+      const futuras = hs.filter(aunSirve(ahora));
       const ventana = mejorVentana(futuras, { deDia: moto });
       // Sin ventana, el porqué en una palabra para la tarjeta del día.
       return { clave, horas: hs, ventana, porQue: ventana ? null : porQueNo(futuras), sol: eventosSol(hs[0].ms, lugar.lat, lugar.lon) };
@@ -205,7 +213,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
         nombre: d.nombre,
         dias: dias.map((dia) => ({
           clave: dia.clave,
-          ventana: mejorVentana(dia.horas.filter((h) => h.ms + 3600000 > ahora).map((h) => ({ ms: h.ms, estado: evaluarHora(h, ctxDron).estado }))),
+          ventana: mejorVentana(dia.horas.filter(aunSirve(ahora)).map((h) => ({ ms: h.ms, estado: evaluarHora(h, ctxDron).estado }))),
         })),
       };
     });

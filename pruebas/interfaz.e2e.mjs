@@ -42,11 +42,10 @@ const TIPOS = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 const raiz = process.cwd();
 const ahora = Date.now();
 // 24 h antes de ahora: así el día de hoy sale entero a cualquier hora.
-// 23 h antes de ahora (no 24): con 168 horas, así llegan siempre hasta la
-// medianoche del sexto día. Con 24, en la primera hora tras la medianoche de
-// Madrid acababan a las 23:00 del quinto y faltaba un día (la prueba fallaba
-// solo a esa hora).
-const inicio = Math.floor(ahora / 3600000) * 3600000 - 23 * 3600000;
+// 22 h antes de ahora: de 168 horas la app juzga 167 (la última no trae
+// lluvia ni rachas), y así llegan siempre hasta la medianoche del sexto día,
+// también a las 00:xx de Madrid (con 24 h faltaba un día justo a esa hora).
+const inicio = Math.floor(ahora / 3600000) * 3600000 - 22 * 3600000;
 
 function meteo() {
   const t = Array.from({ length: 168 }, (_, k) => inicio / 1000 + k * 3600);
@@ -200,11 +199,12 @@ try {
   assert.equal(await destacadoZona.isVisible(), false);
   await page.locator('#zonas .zona summary').first().click();
   assert.equal(await destacadoZona.isVisible(), true, 'al tocarla se ve lo que dice ENAIRE');
-  // Un repintado (tocar una hora de la tabla) no la vuelve a plegar.
-  await page.locator('#horas tr.hora').nth(1).locator('td').nth(2).click();
+  // Un repintado (tocar una hora de la tabla) no la vuelve a plegar. La primera
+  // fila: a las 23:xx de Madrid, hoy solo tiene una.
+  await page.locator('#horas tr.hora').first().locator('td').nth(2).click();
   await page.locator('#horas .fila-detalle').waitFor();
   assert.equal(await page.locator('#zonas .zona details[open]').count(), 1, 'la zona abierta sigue abierta al repintar');
-  await page.locator('#horas tr.hora').nth(1).locator('td').nth(2).click();
+  await page.locator('#horas tr.hora').first().locator('td').nth(2).click();
   await page.locator('#zonas .zona summary').first().click();
   assert.equal(await page.locator('#zonas .zona details[open]').count(), 0);
   // Lo de más uso primero: los días y la tabla de horas, antes que las zonas.
@@ -1133,7 +1133,7 @@ try {
   gnssVacio = false;
 
   // Ubicación permitida: el botón pone «Mi ubicación» y descarga su previsión.
-  const ctx3 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 40.3057, longitude: -3.7329 } });
+  const ctx3 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block', permissions: ['geolocation'], geolocation: { latitude: 40.3057, longitude: -3.7329, accuracy: 1500 } });
   const p3 = await ctx3.newPage();
   p3.on('pageerror', (e) => errores.push(e.message));
   for (const r of ['https://api.open-meteo.com/**', 'https://services.swpc.noaa.gov/**', 'https://celestrak.org/**']) await p3.route(r, (x) => x.fulfill({ json: r.includes('open-meteo') ? meteo() : [] }));
@@ -1143,6 +1143,8 @@ try {
   await p3.locator('#nombre-lugar').filter({ hasText: 'Mi ubicación' }).waitFor();
   await p3.locator('#ahora .grande').filter({ hasText: /volar|precaución|No vueles/ }).waitFor();
   await p3.locator('#zonas .zonas-resumen.ok').filter({ hasText: 'No consta en ninguna zona UAS' }).waitFor();
+  // Solo una posición por antenas (±1,5 km): se dice, y que las zonas pueden no cuadrar.
+  await p3.locator('#aviso').filter({ hasText: 'Ubicación aproximada (±1,5 km)' }).waitFor();
 
   // Carrera: la previsión del lugar anterior llega tarde y no pisa la del nuevo.
   const ctx4 = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
@@ -1243,6 +1245,47 @@ try {
   await p5.goto(url);
   await p5.locator('#ahora .grande').filter({ hasText: 'Sin previsión para ahora' }).waitFor();
   assert.equal(await p5.locator('#ahora [data-accion="recargar"]').count(), 1);
+
+  // Almacenamiento roto (otra versión, a medias, a mano): la app arranca igual.
+  const ctxR = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+  await ctxR.addInitScript(() => {
+    if (sessionStorage.getItem('sembrado')) return;
+    sessionStorage.setItem('sembrado', '1');
+    localStorage.setItem('drone-forecast:ajustes', 'null');
+    localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Roto', lat: 'x', lon: 3 }));
+    localStorage.setItem('drone-forecast:favoritos', '"no es una lista"');
+  });
+  const pR = await ctxR.newPage();
+  const erroresR = [];
+  pR.on('pageerror', (e) => erroresR.push(e.message));
+  let enaireCae = true;
+  await pR.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
+  await pR.route('https://services.swpc.noaa.gov/**', (x) => x.fulfill({ json: [] }));
+  await pR.route('https://celestrak.org/**', (x) => x.fulfill({ json: [] }));
+  await pR.route('https://servais.enaire.es/**', (x) => (enaireCae ? x.fulfill({ status: 503, body: '' }) : x.fulfill({ json: { features: [] } })));
+  await pR.goto(url);
+  await pR.locator('#nombre-lugar').filter({ hasText: 'Elegir lugar' }).waitFor();
+  assert.deepEqual(erroresR, [], 'con el almacén roto no revienta');
+
+  // Dos lugares con red: los dos quedan guardados para cuando no la haya.
+  const elegir = async (lat, lon, nombre) => {
+    await pR.evaluate(([la, lo, n]) => localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: n, zona: '', lat: la, lon: lo })), [lat, lon, nombre]);
+    await pR.reload();
+    await pR.locator('#ahora .grande').filter({ hasText: /volar|precaución|No vueles/ }).waitFor();
+  };
+  await elegir(40.3, -3.7, 'Casa');
+  // ENAIRE no respondió: al volver la conexión se pregunta otra vez, sin esperar.
+  await pR.locator('#zonas').filter({ hasText: /ENAIRE/ }).waitFor();
+  assert.equal(await pR.locator('#zonas .zonas-resumen.ok').count(), 0);
+  enaireCae = false;
+  await pR.evaluate(() => window.dispatchEvent(new Event('online')));
+  await pR.locator('#zonas .zonas-resumen.ok').filter({ hasText: 'No consta en ninguna zona UAS' }).waitFor();
+  await elegir(41.65, -0.88, 'Campo');
+  await pR.route('https://api.open-meteo.com/**', (x) => x.abort());
+  await elegir(40.3, -3.7, 'Casa');
+  await pR.locator('#aviso').filter({ hasText: 'No se pudo descargar' }).waitFor();
+  assert.equal(await pR.locator('#ahora .grande').filter({ hasText: /volar|precaución|No vueles/ }).count(), 1, 'sin red, la de casa sigue guardada aunque luego se mirara otro sitio');
+  await ctxR.close();
 
   // El instalador de verdad (sin bloquear): con Periodic Background Sync se
   // registra el de tipo módulo, guarda la app para abrir sin red y, al
@@ -1464,6 +1507,17 @@ try {
     // Tramo a tramo, de dónde te da el viento: la ruta baja hacia el SSO y el viento es de levante.
     assert.match(await tarjeta.locator('.ruta-tramos').textContent(), /viento \d+ km\/h de costado por la izquierda/);
     assert.equal(await pm.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:rutas')).length), 1);
+    // Compartir la ruta (con quien sales a rodar), con la salida elegida.
+    await pm.evaluate(() => {
+      navigator.share = async (d) => {
+        window.__rutaCompartida = d;
+      };
+    });
+    await tarjeta.locator('[data-compartir-ruta]').click();
+    const rc = await pm.evaluate(() => window.__rutaCompartida);
+    assert.equal(rc.title, 'Moto Forecast · A Toledo');
+    // Va elegida la mejor salida de mañana (seca): en verde y sin línea de «ojo».
+    assert.match(rc.text, /^🏍️ A Toledo · \d+ km · \d+ min a 80 km\/h\nSaliendo el [^\n]+ a las \d\d:00: ✓ buen momento, llegada hacia las \d\d:\d\d\nMejor salida: [^\n]+\nhttp:\/\/127\.0\.0\.1:\d+\/\?uso=moto$/u);
 
     // Al recargar sigue en moto y con su ruta.
     await pm.reload();

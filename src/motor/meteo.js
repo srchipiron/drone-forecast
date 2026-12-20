@@ -92,7 +92,10 @@ export function leerPrevision(json) {
   // 16. Aquí cada hora es su tramo [ms, ms+1h), así que esos se leen del
   // instante siguiente (la última hora se queda sin ellos).
   const sig = (nombre, k) => num(col(nombre)[k + 1]);
-  const horas = h.time.map((t, k) => ({
+  // La última hora no tiene «instante siguiente»: sin lluvia, rachas ni
+  // radiación saldría mejor de lo que es (sin rachas, verde). Se descarta.
+  const tiempos = h.time.length > 1 ? h.time.slice(0, -1) : h.time;
+  const horas = tiempos.map((t, k) => ({
     ms: t * 1000,
     temp: num(col('temperature_2m')[k]),
     td: num(col('dew_point_2m')[k]),

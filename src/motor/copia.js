@@ -13,17 +13,21 @@ import { trabajosValidos } from './trabajos.js';
 export const MARCA = 'drone-forecast-copia';
 const PANTALLAS = ['auto', 'light', 'dark', 'sol'];
 
-const lugarValido = (l) =>
+/** Un lugar guardado, validado (o null). Lo usa también el arranque: el almacén puede venir roto. */
+export const lugarValido = (l) =>
   l && typeof l === 'object' && Number.isFinite(l.lat) && Number.isFinite(l.lon) && Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180
     ? { nombre: String(l.nombre ?? '').slice(0, 120), zona: String(l.zona ?? '').slice(0, 120), lat: l.lat, lon: l.lon }
     : null;
+
+/** Favoritos válidos: una lista de lugares, como mucho 50. */
+export const favoritosValidos = (f) => (Array.isArray(f) ? f : []).map(lugarValido).filter(Boolean).slice(0, 50);
 
 /** Lo que se guarda en la copia, ya validado (lo que no vale, fuera). */
 function validar(d, ahora) {
   return {
     ajustes: normalizarAjustes(d.ajustes && typeof d.ajustes === 'object' ? d.ajustes : {}),
     lugar: lugarValido(d.lugar),
-    favoritos: (Array.isArray(d.favoritos) ? d.favoritos : []).map(lugarValido).filter(Boolean).slice(0, 50),
+    favoritos: favoritosValidos(d.favoritos),
     diario: diarioValido(d.diario),
     planes: planesValidos(d.planes, ahora, MARGEN_DIARIO),
     trabajos: trabajosValidos(d.trabajos),

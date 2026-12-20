@@ -170,3 +170,24 @@ test('mejor salida: nunca una hora que ya ha pasado', () => {
   for (const d of dias) for (const s of d.salidas) assert.ok(s.salida >= AHORA, `sale a las ${new Date(s.salida).toISOString()}`);
   assert.equal(dias[0].salidas[0].salida, Math.ceil(AHORA / H) * H, 'la primera, la próxima en punto (11:00)');
 });
+
+test('compartir una ruta: cómo va, dónde empieza lo malo y la mejor salida', async () => {
+  const { textoRuta } = await import('../src/motor/ruta.js');
+  const r = aMano();
+  const m = muestrasRuta(r);
+  // Lluvia solo en el último punto, desde las 12:00 de Madrid del día 21 (10 UTC).
+  const ps = previsiones(m, (i) => (i === m.length - 1 ? { lluvia: (k) => (k >= 12 && k < 20 ? 3 : 0), prob: (k) => (k >= 12 && k < 20 ? 90 : 0) } : {}));
+  const salida = Date.parse('2026-06-21T10:00:00Z');
+  const rec = recorrido(r, m, ps, salida);
+  const dias = mejoresSalidas(r, m, ps, AHORA);
+  const t = textoRuta(r, rec, dias, { zona: 'Europe/Madrid', elegida: true, url: 'https://x/?uso=moto' }).split('\n');
+  assert.equal(t[0], "🏍️ A Toledo · 88 km · 58 min a 90 km/h");
+  assert.match(t[1], /^Saliendo el dom 21 a las 12:00: ! con precaución, llegada hacia las 12:58$/);
+  assert.match(t[2], /^Ojo desde el km 88 \(hacia las 12:58\): lluvia$/);
+  assert.match(t[3], /^Mejor salida: dom 21 11:00 ✓ · lun 22 \d\d:00 ✓ · mar 23 \d\d:00 ✓$/);
+  assert.equal(t[4], 'https://x/?uso=moto');
+  // Saliendo ahora y sin nada malo: sin la línea de «ojo».
+  const bien = textoRuta(r, recorrido(r, m, previsiones(m), salida), [], { zona: 'Europe/Madrid' }).split('\n');
+  assert.match(bien[1], /^Saliendo ahora \(12:00\): ✓ buen momento/);
+  assert.equal(bien.length, 2);
+});

@@ -57,3 +57,8 @@ test('el informe dice si el aviso de ventana está activo y cuándo avisó', () 
   assert.match(informeDiagnostico(base({ aviso: { disponible: false, activo: false } })), /Aviso de ventana: no disponible en este navegador/);
   assert.doesNotMatch(informeDiagnostico(base()), /Aviso de ventana/);
 });
+
+test('el informe dice cuántas horas trae el acuerdo entre modelos y los escenarios', () => {
+  const t = informeDiagnostico(base({ meteo: { descargado: AHORA - 5 * 60000, desdeCache: false, horas: 167, elevacion: 657, consenso: 168, escenarios: 0 } }));
+  assert.match(t, /· 167 h · modelos 168 h · escenarios 0 h/, 'escenarios 0: la API ensemble no respondió');
+});

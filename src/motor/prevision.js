@@ -4,7 +4,9 @@
 
 import { eventosSol, posicionSol } from './astro.js';
 import { DRONES, SUCESORES, dronPorId, idDron } from './drones.js';
+import { escenariosEnAltura } from './conjunto.js';
 import { kpEn } from './kp.js';
+import { factorRelieve } from './relieve.js';
 import { techoNubes, zonaValida } from './meteo.js';
 import { misionActiva } from './misiones.js';
 import { antiguedadDias, contarVisibles } from './satelites.js';
@@ -117,13 +119,15 @@ function sumaPrevia(horas, k, n) {
  * @param {object} p
  * @param {{horas: object[], zona: string, elevacion: number}} p.meteo  leerPrevision()
  * @param {Map} [p.consenso]  leerConsenso()
+ * @param {Map} [p.conjunto]  leerConjunto(): los escenarios del viento
+ * @param {number[]|null} [p.relieve]  leerRelieve(): alturas del entorno
  * @param {object[]} [p.kp]  leerKp()
  * @param {object[]} [p.satelites]  formato de data/gnss.json
  * @param {{lat: number, lon: number}} p.lugar
  * @param {object} p.ajustes
  * @param {number} [p.ahora]
  */
-export function construirPrevision({ meteo, consenso = new Map(), kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
+export function construirPrevision({ meteo, consenso = new Map(), conjunto = new Map(), relieve = null, kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
   const aj = normalizarAjustes(ajustes);
   const dron = dronPorId(aj.dron, aj.personalizado);
   const mision = misionActiva(aj);
@@ -133,14 +137,20 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
   const altitud = moto ? 10 : aj.altitud;
   const sats = !moto && antiguedadDias(satelites, ahora) <= 30 ? satelites : [];
   const alturaKm = ((meteo.elevacion ?? 0) + altitud) / 1000;
+  // En lo alto de un cerro el viento sopla más que en el modelo (relieve.js).
+  // En moto, no: la carretera rara vez va por la cresta.
+  const oro = moto ? null : factorRelieve(relieve, altitud);
+  const fOro = oro?.factor ?? 1;
 
   const horas = meteo.horas.map((base, k, todas) => {
-    const viento = vientoEnAltura(base.niveles, altitud);
+    const modelo = vientoEnAltura(base.niveles, altitud);
+    const viento = { ...modelo, valor: Number.isFinite(modelo.valor) ? modelo.valor * fOro : modelo.valor };
     const h = {
       ...base,
       viento10: base.niveles[10],
       vientoAlt: viento.valor,
       estimado: viento.estimado,
+      relieve: fOro,
       rachaAlt: rachaEnAltura(base.racha10, base.niveles[10], viento.valor),
       dirAlt: altitud >= 60 && Number.isFinite(base.dir120) ? base.dir120 : base.dir10,
       solElev: posicionSol(base.ms + 1800000, lugar.lat, lugar.lon).elevacion,
@@ -162,6 +172,9 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
       lluviaPrev6h: sumaPrevia(todas, k, 6),
       horasDesdeHelada: horasDesdeHelada(todas, k),
       ...(consenso.get(base.ms) ?? { dispersion: null, modelos: 0 }),
+      // Los escenarios del conjunto a la altura de vuelo; la probabilidad se
+      // saca en el factor, con el límite del dron que se esté mirando.
+      escenarios: moto ? null : escenariosEnAltura(conjunto.get(base.ms), base.niveles[10], viento.valor),
     };
     // La peor racha de los modelos, llevada a la altura de vuelo como la
     // principal (mismo exceso sobre el viento medio que a 10 m).
@@ -230,6 +243,7 @@ export function construirPrevision({ meteo, consenso = new Map(), kp = [], satel
     otrosDrones,
     ventanasDrones,
     satelitesDisponibles: sats.length > 0,
+    relieve: oro,
   };
 }
 

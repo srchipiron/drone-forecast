@@ -6,6 +6,7 @@ import { fmtViento, puntoCardinal } from './unidades.js';
 
 import { ENGELANTE, HUMEDAD_VISIBLE, NIEBLA, NIEVE, TORMENTA } from './codigos.js';
 import { evaluarHoraMoto } from './moto.js';
+import { probabilidadViento } from './conjunto.js';
 
 // Los dos umbrales del viento: hasta «comodo» es verde, hasta «limite»
 // ámbar. Los usa el factor y el perfil de viento, para que digan lo mismo.
@@ -27,7 +28,9 @@ function fViento(h, ctx) {
     `Viento a ${ajustes.altitud} m`,
     estado,
     `${fmtViento(h.vientoAlt, ajustes.unidades)}${dir ? ` ${dir}` : ''}`,
-    `Cómodo hasta ${fmtViento(comodo, ajustes.unidades)} · límite del dron ${fmtViento(limite, ajustes.unidades)}${h.estimado ? ' · estimado' : ''}`,
+    `Cómodo hasta ${fmtViento(comodo, ajustes.unidades)} · límite del dron ${fmtViento(limite, ajustes.unidades)}${h.estimado ? ' · estimado' : ''}${
+      h.relieve > 1.01 ? ` · +${Math.round((h.relieve - 1) * 100)} % por el relieve (estás en alto)` : ''
+    }`,
   );
 }
 
@@ -239,6 +242,29 @@ function fConsenso(h, ctx) {
   );
 }
 
+// Probabilidad de que el viento o las rachas pasen el límite del dron, según
+// los escenarios del conjunto (conjunto.js). Bandas de AEMET para sus avisos
+// probabilísticos (Meteoalerta): 40-70 % es probabilidad media y más de 70 %,
+// alta. Media: ámbar aunque la previsión principal diga verde (uno de cada
+// dos escenarios no te deja volar). Alta: rojo.
+export const PROB_MEDIA = 0.4;
+export const PROB_ALTA = 0.7;
+function fEscenarios(h, ctx) {
+  const r = probabilidadViento(h.escenarios, ctx.dron.maxViento);
+  if (!r) return null;
+  const u = ctx.ajustes.unidades;
+  const pct = Math.round(r.p * 100);
+  const estado = r.p >= PROB_ALTA ? 'no' : r.p >= PROB_MEDIA ? 'precaucion' : 'ok';
+  const quePasa = pct === 0 ? 'ninguno pasa' : `${Math.round(r.p * r.n)} pasan`;
+  return factor(
+    'escenarios',
+    'Probabilidad de viento fuerte',
+    estado,
+    `${pct} %`,
+    `De ${r.n} escenarios de ICON, ${quePasa} el límite de tu dron (${fmtViento(ctx.dron.maxViento, u)}). Viento probable a ${ctx.ajustes.altitud} m: ${fmtViento(r.p10, u)}–${fmtViento(r.p90, u)}`,
+  );
+}
+
 export function evaluarHora(h, ctx) {
   // Con la app en modo moto, el semáforo es otro (moto.js).
   if (ctx.ajustes.uso === 'moto') return evaluarHoraMoto(h, ctx);
@@ -256,6 +282,7 @@ export function evaluarHora(h, ctx) {
     fKp(h, ctx),
     fSatelites(h, ctx),
     fConsenso(h, ctx),
+    fEscenarios(h, ctx),
     ...(ctx.mision.extra ? ctx.mision.extra(h, ctx) : []),
   ].filter(Boolean);
   return { factores, estado: peor(factores) };

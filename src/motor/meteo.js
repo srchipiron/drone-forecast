@@ -33,14 +33,17 @@ export const VARIABLES = [
   'cloud_cover_high',
 ];
 
-// Modelos para medir el acuerdo: si discrepan, la previsión vale menos.
-export const MODELOS_CONSENSO = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'meteofrance_seamless'];
+// Modelos para medir el acuerdo: si discrepan, la previsión vale menos. Los
+// cinco grandes centros con modelo global propio (UKMO es la Met Office
+// británica, el otro de referencia en Europa junto a ECMWF).
+export const MODELOS_CONSENSO = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'meteofrance_seamless', 'ukmo_seamless'];
 
 export const NOMBRES_MODELO = {
   ecmwf_ifs025: 'ECMWF',
   gfs_seamless: 'GFS',
   icon_seamless: 'ICON',
   meteofrance_seamless: 'Météo-France',
+  ukmo_seamless: 'UKMO',
 };
 
 const BASE = 'https://api.open-meteo.com/v1/forecast';

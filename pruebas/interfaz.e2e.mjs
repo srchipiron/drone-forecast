@@ -74,6 +74,19 @@ const url = `http://127.0.0.1:${srv.address().port}/`;
 process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = '1';
 const { chromium } = cargarPlaywright();
 const navegador = await chromium.launch(process.env.PLAYWRIGHT_CHROME ? { executablePath: process.env.PLAYWRIGHT_CHROME } : {});
+// Los escenarios del viento (API ensemble): en GitHub sí hay red, y la real
+// traería otras horas y otro viento. En cada contexto, si una prueba no los
+// fabrica, no llegan (la app sigue sin ellos).
+const nuevoContexto = navegador.newContext.bind(navegador);
+const pedidasConjunto = [];
+navegador.newContext = async (...a) => {
+  const c = await nuevoContexto(...a);
+  await c.route('https://ensemble-api.open-meteo.com/**', (r) => {
+    pedidasConjunto.push(r.request().url());
+    return r.abort();
+  });
+  return c;
+};
 const errores = [];
 try {
   const ctx = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block', colorScheme: process.env.ESQUEMA === 'oscuro' ? 'dark' : 'light' });
@@ -94,6 +107,8 @@ try {
   const pedidasMeteo = [];
   await page.route('https://api.open-meteo.com/**', (r) => {
     const u = r.request().url();
+    // El relieve: llano (la previsión de siempre, sin corregir).
+    if (u.includes('/v1/elevation')) return r.fulfill({ json: { elevation: Array(17).fill(650) } });
     pedidasMeteo.push(u);
     if (u.includes('geopotential_height_')) return r.fulfill({ json: nivelesNubes() });
     // El mapa de nubes: varias coordenadas en una petición → una respuesta por punto.
@@ -109,6 +124,19 @@ try {
       }) });
     if (lats.length > 1) return r.fulfill({ json: lats.map((_, i) => ({ hourly: { time: meteo().hourly.time, cloud_cover_low: meteo().hourly.time.map(() => (i % 2 ? 90 : 10)), cloud_cover_mid: meteo().hourly.time.map(() => 30), cloud_cover_high: meteo().hourly.time.map(() => 60) } })) });
     return r.fulfill({ json: u.includes('models=') ? { hourly: { time: meteo().hourly.time, wind_speed_10m_gfs_seamless: meteo().hourly.wind_speed_10m, wind_speed_10m_icon_seamless: meteo().hourly.wind_speed_10m } } : meteo() });
+  });
+  // Los 40 escenarios de ICON: el mismo viento que la principal, salvo uno de
+  // cada cuatro, a 30 m/s a partir de mañana (25 % de pasar el límite).
+  const mananaMs = Date.now() + 30 * 3600000;
+  await page.route('https://ensemble-api.open-meteo.com/**', (r) => {
+    const m = meteo();
+    const hourly = { time: m.hourly.time };
+    for (let i = 0; i < 40; i++) {
+      const suf = i ? `_member${String(i).padStart(2, '0')}` : '';
+      hourly[`wind_speed_10m${suf}`] = m.hourly.wind_speed_10m.map((v, k) => (i % 4 === 3 && m.hourly.time[k] * 1000 > mananaMs ? 30 : v));
+      hourly[`wind_gusts_10m${suf}`] = m.hourly.wind_gusts_10m;
+    }
+    return r.fulfill({ json: { hourly } });
   });
   // ENAIRE: la respuesta real de Getafe (capa aeronáutica), con un <script> metido en un nombre.
   const zonaAero = JSON.parse(await readFile(join(raiz, 'pruebas/fixtures/enaire-getafe-aero.json'), 'utf8'));
@@ -163,6 +191,7 @@ try {
   const sats = await page.textContent('#ahora [data-factor="satelites"] .c-valor');
   assert.match(sats, /^\d+$/, `satélites: ${sats}`);
   assert.equal(await page.textContent('#ahora [data-factor="kp"] .c-valor'), '2.0');
+  assert.equal(await page.textContent('#ahora [data-factor="escenarios"] .c-valor'), '0 %', 'los escenarios de ICON, a la altura de vuelo');
   assert.ok(await page.locator('#ahora .cartel').isVisible(), 'cartel del veredicto');
   // Accesibilidad (lo que encontró axe-core): un h1 para orientarse, la barra
   // de pestañas como zona de navegación y el aria-checked solo en los botones del modo.
@@ -328,6 +357,7 @@ try {
   const perfil = page.locator('#horas .perfil-viento li');
   assert.equal(await perfil.count(), 4, '180, 120, 80 y 10 m');
   assert.match(await page.textContent('#horas .perfil-viento li.vuelo'), /120 m · vuelo/);
+  assert.doesNotMatch(await page.textContent('#horas .perfil-viento'), /relieve/, 'en llano no se corrige');
   const barra = page.locator('#horas .perfil-viento li.vuelo meter');
   assert.equal(await barra.getAttribute('high'), '12.00', 'límite del Mini 5 Pro');
   assert.equal(await barra.getAttribute('low'), '8.40', '70% del límite');
@@ -1189,7 +1219,7 @@ try {
         altura++;
         return r.abort();
       }
-      if (!u.includes('models=')) previsiones++;
+      if (!u.includes('models=') && !u.includes('/v1/elevation')) previsiones++;
       if (sinRed) return r.abort();
       return r.fulfill({ json: meteo() });
     });
@@ -1259,7 +1289,10 @@ try {
   const erroresR = [];
   pR.on('pageerror', (e) => erroresR.push(e.message));
   let enaireCae = true;
-  await pR.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
+  // Casa, en lo alto de un cerro: 100 m sobre lo que hay a 1 km.
+  await pR.route('https://api.open-meteo.com/**', (x) =>
+    x.fulfill({ json: x.request().url().includes('/v1/elevation') ? { elevation: [800, ...Array(8).fill(700), ...Array(8).fill(780)] } : meteo() }),
+  );
   await pR.route('https://services.swpc.noaa.gov/**', (x) => x.fulfill({ json: [] }));
   await pR.route('https://celestrak.org/**', (x) => x.fulfill({ json: [] }));
   await pR.route('https://servais.enaire.es/**', (x) => (enaireCae ? x.fulfill({ status: 503, body: '' }) : x.fulfill({ json: { features: [] } })));
@@ -1280,6 +1313,14 @@ try {
   enaireCae = false;
   await pR.evaluate(() => window.dispatchEvent(new Event('online')));
   await pR.locator('#zonas .zonas-resumen.ok').filter({ hasText: 'No consta en ninguna zona UAS' }).waitFor();
+  // El cerro acelera el viento: lo dice el perfil de la hora y el diagnóstico.
+  await pR.locator('#horas tr.hora').first().locator('button').click();
+  assert.match(await pR.textContent('#horas .perfil-viento li.vuelo'), /\(por el relieve\)/);
+  await pR.locator('[data-vista="ajustes"]').click();
+  await pR.getByRole('button', { name: 'Diagnóstico' }).click();
+  assert.match(await pR.inputValue('#txt-diagnostico'), /Relieve: 100 m sobre el entorno · pendiente 10 % · viento \+16 %/);
+  await pR.keyboard.press('Escape');
+  await pR.locator('[data-vista="prevision"]').click();
   await elegir(41.65, -0.88, 'Campo');
   await pR.route('https://api.open-meteo.com/**', (x) => x.abort());
   await elegir(40.3, -3.7, 'Casa');
@@ -1390,6 +1431,7 @@ try {
     const enaireM = [];
     const variosM = [];
     const consensoM = [];
+    const conjuntoAntes = pedidasConjunto.length;
     const dronM = [];
     await ctxM.route('https://api.open-meteo.com/**', (x) => {
       const lats = new URL(x.request().url()).searchParams.get('latitude').split(',');
@@ -1448,6 +1490,7 @@ try {
     assert.deepEqual(await pm.locator('#horas thead th').allTextContents().then((t) => t.slice(2)), ['Viento', 'Racha', '°C', 'Lluvia', 'Cielo']);
     assert.equal(enaireM.length, 0, 'en moto no se consulta ENAIRE');
     assert.equal(consensoM.length, 0, 'en moto no se pide el consenso de modelos');
+    assert.equal(pedidasConjunto.length, conjuntoAntes, 'ni los escenarios del viento');
     assert.deepEqual(dronM, [], 'en moto no se descargan Kp ni órbitas');
     // El diálogo del lugar habla de moto, y su mapa no consulta ENAIRE.
     await pm.click('#btn-lugar');

@@ -38,3 +38,18 @@ export function constelacionSintetica(epoca = AHORA, constelacion = 'GPS', plano
       sats.push({ nombre: `${constelacion}-${p}-${s}`, constelacion, epoca, n: 2.00563, e: 0.005, i: 55, raan: p * (360 / planos), argp: 0, M: s * (360 / porPlano) + p * 15 });
   return sats;
 }
+
+// Conjunto de ICON (API ensemble de Open-Meteo): el control sin sufijo y los
+// escenarios como _member01… Rachas de la hora anterior, como en la principal.
+// viento(k, m): viento medio del escenario m (0 = control) en la hora k.
+export function respuestaConjunto({ miembros = 40, viento = () => 3, exceso = 2 } = {}) {
+  const inicio = Date.parse('2026-06-20T22:00:00Z') / 1000;
+  const t = Array.from({ length: 168 }, (_, k) => inicio + k * 3600);
+  const hourly = { time: t };
+  for (let m = 0; m < miembros; m++) {
+    const suf = m === 0 ? '' : `_member${String(m).padStart(2, '0')}`;
+    hourly[`wind_speed_10m${suf}`] = t.map((_, k) => viento(k, m));
+    hourly[`wind_gusts_10m${suf}`] = t.map((_, k) => viento(Math.max(0, k - 1), m) + exceso);
+  }
+  return { latitude: 40.42, longitude: -3.7, elevation: 657, timezone: 'Europe/Madrid', hourly_units: { wind_speed_10m: 'm/s' }, hourly };
+}

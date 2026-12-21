@@ -35,6 +35,30 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.53.0 · 21-12-2026
+
+Mejor previsión del viento:
+
+- **Probabilidad de viento fuerte.** Además de la previsión de siempre, la
+  app mira los 40 escenarios del modelo europeo ICON. Son la misma
+  previsión con pequeños cambios, para ver cuánto puede variar. Dice qué
+  probabilidad hay de que el viento o las rachas pasen el límite de tu dron
+  y qué viento es probable a tu altura (de «tanto» a «tanto»). Con
+  probabilidad media (40 % o más) pasa a «precaución» aunque la previsión
+  diga que está tranquilo; con probabilidad alta (70 % o más), «no vueles».
+  Son las bandas de los avisos de AEMET.
+- **En lo alto de un cerro, más viento.** Los modelos ven el terreno
+  suavizado y en una loma, una sierra o un acantilado se quedan cortos. La
+  app mira el relieve a 1 y 2,5 km a la redonda y, si estás en alto, sube
+  el viento como dice el Eurocódigo para el viento en colinas: con 100 m
+  sobre el entorno a 1 km, sobre un 15 % a 120 m. En llano o en un valle no
+  cambia nada. Lo ves en el perfil de viento de cada hora («por el relieve»).
+- **Un quinto modelo en el acuerdo entre modelos:** el de la Met Office
+  británica (UKMO), junto a ECMWF, GFS, ICON y Météo-France.
+- El Diagnóstico dice cuántas horas trajeron los modelos y los escenarios,
+  y el relieve del sitio.
+- En moto no se descarga nada de esto: no se gastan datos.
+
 ## 0.52.0 · 20-12-2026
 
 - **Compartir una ruta en moto.** Cada ruta tiene un botón «Compartir»:

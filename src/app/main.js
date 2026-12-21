@@ -107,6 +107,8 @@ const estado = {
   favoritos: favoritosValidos(almacen.favoritos()),
   meteo: null,
   consenso: new Map(),
+  conjunto: new Map(),
+  relieve: null,
   descargado: 0,
   desdeCache: false,
   error: '',
@@ -297,11 +299,13 @@ let memo = { clave: null, valor: null };
 
 function prevision() {
   if (!estado.meteo || !estado.lugar) return null;
-  const clave = [estado.meteo, estado.consenso, estado.kp, estado.gnss.satelites, estado.lugar, estado.ajustes, horaEnCurso()];
+  const clave = [estado.meteo, estado.consenso, estado.conjunto, estado.relieve, estado.kp, estado.gnss.satelites, estado.lugar, estado.ajustes, horaEnCurso()];
   if (memo.clave && memo.clave.every((x, i) => x === clave[i])) return memo.valor;
   const valor = construirPrevision({
     meteo: estado.meteo,
     consenso: estado.consenso,
+    conjunto: estado.conjunto,
+    relieve: estado.relieve,
     kp: estado.kp,
     satelites: estado.gnss.satelites,
     lugar: estado.lugar,
@@ -338,6 +342,7 @@ const ICONO_FACTOR = {
   kp: 'kp',
   satelites: 'satelite',
   consenso: 'modelos',
+  escenarios: 'modelos',
   turbulencia: 'turbulencia',
   'turbulencia-insp': 'turbulencia',
   tormenta: 'tormenta',
@@ -608,7 +613,7 @@ function pintarDiasDrones(p) {
 // Viento por alturas en una hora. <meter> colorea solo: hasta «low» verde,
 // hasta «high» ámbar, más allá rojo; con los mismos umbrales que el semáforo.
 function bloquePerfil(h, p) {
-  const filas = perfilViento(h.niveles, p.ajustes.altitud);
+  const filas = perfilViento(h.niveles, p.ajustes.altitud, p.relieve?.factor ?? 1);
   if (!filas.length) return '';
   const { comodo, limite } = umbralesViento(p);
   const u = p.ajustes.unidades;
@@ -618,7 +623,7 @@ function bloquePerfil(h, p) {
       (f) => `<li class="${f.vuelo ? 'vuelo' : ''}">
         <span class="pv-altura">${f.altura} m${f.vuelo ? ' · vuelo' : ''}</span>
         <meter min="0" max="${r(limite * 1.25)}" low="${r(comodo)}" high="${r(limite)}" optimum="0" value="${r(Math.min(f.valor, limite * 1.25))}"></meter>
-        <span class="pv-valor">${esc(fmtViento(f.valor, u))}${f.estimado ? ' (est.)' : ''}</span>
+        <span class="pv-valor">${esc(fmtViento(f.valor, u))}${f.relieve ? ' (por el relieve)' : f.estimado ? ' (est.)' : ''}</span>
       </li>`,
     )
     .join('')}</ul></div>`;
@@ -1034,7 +1039,7 @@ async function abrirNovedades(desde = null) {
 
 function pintarPie() {
   $('#version').textContent = `v${VERSION}`;
-  const partes = ['Tiempo: Open-Meteo', 'Kp: NOAA SWPC', 'Órbitas: CelesTrak'];
+  const partes = ['Tiempo: Open-Meteo (5 modelos y 40 escenarios de ICON)', 'Kp: NOAA SWPC', 'Órbitas: CelesTrak'];
   if (estado.descargado) partes.push(`previsión ${hace(estado.descargado)}`);
   if (estado.gnss.actualizado) {
     const origen = { despliegue: 'del despliegue', guardadas: 'guardadas', celestrak: 'de CelesTrak' }[estado.gnss.origen] ?? '';
@@ -1978,6 +1983,8 @@ function textoDiagnostico(aviso = null) {
       desdeCache: estado.desdeCache,
       horas: estado.meteo?.horas.length ?? 0,
       elevacion: estado.meteo?.elevacion ?? null,
+      consenso: estado.consenso.size,
+      escenarios: estado.conjunto.size,
     },
     kp: { tramos: estado.kp.length },
     orbitas: { total: estado.gnss.satelites.length, origen: estado.gnss.origen, actualizado: estado.gnss.actualizado },

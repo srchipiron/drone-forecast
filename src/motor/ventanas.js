@@ -74,6 +74,7 @@ const CORTO = {
   satelites: 'satélites',
   turbulencia: 'aire revuelto',
   consenso: 'dudas',
+  escenarios: 'viento',
   luz: 'noche',
 };
 

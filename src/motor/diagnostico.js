@@ -27,7 +27,7 @@ function fecha(ms, zona) {
  * @param {{nombre: string, lat: number, lon: number} | null} d.lugar
  * @param {object} d.ajustes  normalizados
  * @param {object | null} d.prevision  construirPrevision()
- * @param {{descargado: number, desdeCache: boolean, horas: number, elevacion: number | null}} d.meteo
+ * @param {{descargado: number, desdeCache: boolean, horas: number, elevacion: number | null, consenso?: number, escenarios?: number}} d.meteo
  * @param {{tramos: number}} d.kp
  * @param {{total: number, origen: string | null, actualizado: string | null}} d.orbitas
  * @param {{estado: string, zonas: object[], motivos?: string[]} | null} [d.enaire]
@@ -56,9 +56,17 @@ export function informeDiagnostico(d) {
   );
   l.push(
     d.meteo.descargado
-      ? `Previsión: ${d.meteo.desdeCache ? 'GUARDADA' : 'de la red'} ${hace(d.meteo.descargado, ahora)} · ${d.meteo.horas} h`
+      ? `Previsión: ${d.meteo.desdeCache ? 'GUARDADA' : 'de la red'} ${hace(d.meteo.descargado, ahora)} · ${d.meteo.horas} h${
+          Number.isFinite(d.meteo.consenso) ? ` · modelos ${d.meteo.consenso} h` : ''
+        }${Number.isFinite(d.meteo.escenarios) ? ` · escenarios ${d.meteo.escenarios} h` : ''}`
       : 'Previsión: sin descargar',
   );
+  if (p?.relieve)
+    l.push(
+      `Relieve: ${Math.round(p.relieve.desnivel)} m sobre el entorno · pendiente ${Math.round(p.relieve.pendiente * 100)} %${
+        p.relieve.factor > 1 ? ` · viento +${Math.round((p.relieve.factor - 1) * 100)} %` : ''
+      }`,
+    );
   l.push(`Kp: ${d.kp.tramos} tramos${p?.actual ? ` · ahora ${Number.isFinite(p.actual.kp) ? p.actual.kp.toFixed(1) : 'sin dato'}` : ''}`);
   l.push(
     `Órbitas: ${d.orbitas.total}${d.orbitas.origen ? ` (${d.orbitas.origen})` : ''}${d.orbitas.actualizado ? ` ${hace(Date.parse(d.orbitas.actualizado), ahora)}` : ''}${p && !p.satelitesDisponibles ? ' · NO SE USAN' : ''}`,

@@ -6,6 +6,8 @@ import { URL_KP, leerKp } from '../motor/kp.js';
 import { leerNubesAltura, leerNubesRejilla, rejillaNubes, urlNubesAltura, urlNubesRejilla } from '../motor/nubes.js';
 import { urlRejillaTiempo, veredictosRejilla } from '../motor/rejilla.js';
 import { leerBusqueda, leerConsenso, leerPrevision, urlBusqueda, urlConsenso, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
+import { leerConjunto, urlConjunto } from '../motor/conjunto.js';
+import { leerRelieve, urlRelieve } from '../motor/relieve.js';
 import { antiguedadDias, desdeOMM, satValido } from '../motor/satelites.js';
 import { almacen } from './almacen.js';
 
@@ -17,12 +19,20 @@ async function pedir(url, ms = 15000, signal = null) {
   return r.json();
 }
 
-// conConsenso: el de varios modelos solo lo usa el dron (dudas en el viento
-// en altura); en moto es una petición de más.
+// conConsenso: el de varios modelos y los escenarios del viento solo los usa
+// el dron (dudas en el viento en altura); en moto son peticiones de más. Si
+// cualquiera de los dos falla, la previsión sigue sin él.
 export async function cargarPrevision(lat, lon, { conConsenso = true } = {}) {
-  const [base, consenso] = await Promise.allSettled([pedir(urlPrevision(lat, lon)), conConsenso ? pedir(urlConsenso(lat, lon)) : Promise.resolve(null)]);
+  const extra = (url) => (conConsenso ? pedir(url, 20000) : Promise.resolve(null));
+  const [base, consenso, conjunto, relieve] = await Promise.allSettled([
+    pedir(urlPrevision(lat, lon)),
+    extra(urlConsenso(lat, lon)),
+    extra(urlConjunto(lat, lon)),
+    extra(urlRelieve(lat, lon)),
+  ]);
   if (base.status === 'rejected') throw base.reason;
-  return { meteo: base.value, consenso: consenso.status === 'fulfilled' ? consenso.value : null };
+  const valor = (r) => (r.status === 'fulfilled' ? r.value : null);
+  return { meteo: base.value, consenso: valor(consenso), conjunto: valor(conjunto), relieve: valor(relieve) };
 }
 
 // Solo la previsión, sin el consenso entre modelos: para el resumen de los
@@ -47,8 +57,13 @@ export async function cargarPrevisionVarios(puntos) {
   return lista.map((r) => leerPrevision(r));
 }
 
-export function leerDescarga({ meteo, consenso }) {
-  return { meteo: leerPrevision(meteo), consenso: consenso ? leerConsenso(consenso) : new Map() };
+export function leerDescarga({ meteo, consenso, conjunto, relieve }) {
+  return {
+    meteo: leerPrevision(meteo),
+    consenso: consenso ? leerConsenso(consenso) : new Map(),
+    conjunto: conjunto ? leerConjunto(conjunto) : new Map(),
+    relieve: leerRelieve(relieve),
+  };
 }
 
 // Kp: primero NOAA directo (lo más fresco); si no deja, la copia del despliegue.

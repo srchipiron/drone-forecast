@@ -35,17 +35,20 @@ export function rachaEnAltura(racha10, viento10, vientoAlt) {
 
 // El perfil de una hora: el viento en cada nivel del modelo y a la altura de
 // vuelo, de arriba abajo. Si la altura de vuelo coincide con un nivel, ese
-// nivel se marca como el de vuelo en vez de repetirlo.
-export function perfilViento(niveles, altitud) {
+// nivel se marca como el de vuelo en vez de repetirlo. relieve: lo que el
+// cerro acelera el viento a la altura de vuelo (relieve.js); solo cambia esa
+// fila, que es la que se juzga.
+export function perfilViento(niveles, altitud, relieve = 1) {
   const filas = NIVELES.filter((h) => Number.isFinite(niveles[h])).map((h) => ({
     altura: h,
-    valor: niveles[h],
+    valor: h === altitud ? niveles[h] * relieve : niveles[h],
     vuelo: h === altitud,
     estimado: false,
+    relieve: h === altitud && relieve !== 1,
   }));
   if (!filas.some((f) => f.vuelo)) {
     const v = vientoEnAltura(niveles, altitud);
-    if (Number.isFinite(v.valor)) filas.push({ altura: altitud, valor: v.valor, vuelo: true, estimado: v.estimado });
+    if (Number.isFinite(v.valor)) filas.push({ altura: altitud, valor: v.valor * relieve, vuelo: true, estimado: v.estimado, relieve: relieve !== 1 });
   }
   return filas.sort((a, b) => b.altura - a.altura);
 }

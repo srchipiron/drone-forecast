@@ -141,12 +141,12 @@ export function textoEmpeora(plan, antes, val) {
 // ---------- Al calendario (.ics, RFC 5545) ----------
 
 // Texto de una propiedad: \ ; , y saltos de línea van escapados.
-const escIcs = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+export const escIcs = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
 // Las líneas de más de 75 octetos se doblan (CRLF + espacio). Se cuentan
 // bytes de UTF-8, no letras: una «ñ» son dos, y un calendario estricto
 // rechaza la línea si se pasa.
-function doblar(linea) {
+export function doblar(linea) {
   const trozos = [];
   let actual = '';
   let bytes = 0;
@@ -165,7 +165,7 @@ function doblar(linea) {
   return trozos.join('\r\n ');
 }
 
-const fechaIcs = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+export const fechaIcs = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
 
 /**
  * El plan como evento de calendario. Las horas van en UTC (sufijo Z): el

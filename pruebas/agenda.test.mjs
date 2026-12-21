@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
 import { crearTrabajo } from '../src/motor/trabajos.js';
-import { JORNADA_MAX, MONTAJE, ajustesAgenda, horaReloj, horasViaje, organizarAgenda, planesDeAgenda } from '../src/motor/agenda.js';
+import { JORNADA_MAX, MONTAJE, ajustesAgenda, duracionTexto, horaReloj, horasViaje, icsAgenda, msDeHora, recorridoDia, textoAgenda, organizarAgenda, planesDeAgenda } from '../src/motor/agenda.js';
 import { AHORA, LUGAR, constelacionSintetica, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
 
 // La previsión sintética: del 21 al 27-06-2026 (Madrid); AHORA, el 21 a las
@@ -128,4 +128,37 @@ test('agenda: los ajustes que no valen se cambian por los de siempre', () => {
   assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX });
   assert.deepEqual(ajustesAgenda({ base: { nombre: 'Casa', lat: 1, lon: 2 }, desde: '2026-06-22', jornadaMax: '10' }).jornadaMax, 10);
   assert.equal(horasViaje(SITIOS.base, { lat: 36.8405, lon: -2.468 }), 0, 'a menos de 1 km, a pie');
+});
+
+test('agenda: en texto para el equipo, al calendario y en el mapa', () => {
+  const ajustes = { base: SITIOS.base, desde: '2026-06-22', hasta: '2026-06-26' };
+  const a = agenda([[trabajo('murcia', { nombre: 'Nave <b>' })], [trabajo('puerto')], [trabajo('nijar')], [trabajo('bilbao')]], ajustes);
+  const texto = textoAgenda(a, ajustes);
+  const lineas = texto.split('\n');
+  assert.match(lineas[0], /^Agenda de trabajos · lun, 22 jun – vie, 26 jun · desde Almería$/);
+  assert.match(texto, /\nlun, 22 jun: salir \d\d:\d\d, volver \d\d:\d\d, \d+ h( \d+)? de coche\n/);
+  assert.match(texto, /· \d\d:\d\d–\d\d:\d\d Nave <b> \(Murcia\) — buen tiempo/);
+  assert.match(lineas.at(-1), /^Sin sitio: Bilbao\.$/);
+  assert.equal(duracionTexto(1.58), '1 h 35');
+  assert.equal(duracionTexto(0.66), '40 min');
+
+  const ics = icsAgenda(a, ajustes, AHORA);
+  assert.equal(ics.match(/BEGIN:VEVENT/g).length, 2, 'un evento por día');
+  assert.match(ics, /SUMMARY:Trabajo con dron · (Puerto de Almería \+ Níjar|Níjar \+ Puerto de Almería)/);
+  assert.ok(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75), 'líneas dobladas a 75 octetos');
+  // El evento empieza a la salida: la hora local de la parada menos el coche y el montaje.
+  const d = a.dias[0];
+  assert.equal(msDeHora(d, d.paradas[0].inicio), d.paradas[0].ms);
+  const inicio = ics.match(/DTSTART:(\d{8}T\d{6}Z)/)[1];
+  const esperado = new Date(msDeHora(d, d.salida)).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  assert.equal(inicio, esperado);
+  // Días provisionales: ni hora ni evento.
+  const prov = agenda([[trabajo('puerto', { desde: '2026-06-29', hasta: '2026-07-01' })]]);
+  assert.equal(msDeHora(prov.dias[0], 9), null);
+  assert.equal(icsAgenda(prov, ajustes, AHORA), null);
+
+  const r = recorridoDia(d, ajustes);
+  assert.equal(r.length, d.paradas.length + 2, 'base, paradas y vuelta a la base');
+  assert.deepEqual(r[0], { lat: SITIOS.base.lat, lon: SITIOS.base.lon });
+  assert.equal(recorridoDia(d, {}).length, d.paradas.length, 'sin base, solo las paradas');
 });

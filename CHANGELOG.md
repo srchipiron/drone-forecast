@@ -35,6 +35,20 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.58.0 · 21-12-2026
+
+- **La agenda, para el equipo:**
+  - «Compartir» la manda en texto (WhatsApp, correo…): cada día con la
+    hora de salir y volver, el coche y cada vuelo con su sitio y su tiempo.
+  - «Al calendario» crea un evento por día, de la salida a la vuelta, con
+    los vuelos dentro y un recordatorio la víspera.
+  - «Ver en el mapa» enseña el recorrido del día: de la base a cada
+    trabajo, en orden, y vuelta.
+- **En el ordenador, el diálogo de un trabajo o de una ruta es más ancho**
+  y su mapa, más grande.
+- Con lector de pantalla, cada mapa vuelve a decir para qué sirve tocarlo,
+  además de cómo se usa con el teclado.
+
 ## 0.57.0 · 21-12-2026
 
 - **Agenda de trabajos** (en Trabajos, arriba): te pregunta de qué fecha a

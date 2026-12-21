@@ -831,6 +831,7 @@ try {
   await page.fill('#trab-nombre', 'Inspección línea');
   // Un punto: tocar el mapa lo pone y tocar otra vez lo mueve (sigue siendo uno).
   await page.locator('#trab-mapa .mapa-zoom').waitFor();
+  assert.equal(await page.getAttribute('#trab-mapa', 'aria-label'), 'Mapa: arrastra para moverte y toca para poner el punto. Con el teclado: flechas para moverlo, + y − para acercar o alejar.', 'cada mapa conserva su etiqueta');
   await page.locator('#trab-mapa').click({ position: { x: 120, y: 120 } });
   assert.match(await page.textContent('#trab-puntos'), /^Punto: -?\d+\.\d{5}, -?\d+\.\d{5}\.$/);
   assert.equal(await page.inputValue('#trab-nombre-zona'), 'Punto del mapa');
@@ -971,6 +972,24 @@ try {
   const notasAgenda = await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:planes')).map((x) => x.nota).filter((n) => /^(Los dos|Normal)/.test(n)).sort());
   assert.equal(notasAgenda.length, 2);
   assert.match(notasAgenda[0], /^(Los dos|Normal) · de \d\d:\d\d a \d\d:\d\d$/);
+  // El día en el mapa: el recorrido de la base a los trabajos y vuelta.
+  await page.locator('[data-agenda-mapa]').first().click();
+  await page.locator('.ag-mapa .mapa-zoom').waitFor();
+  assert.equal(await page.locator('[data-agenda-mapa]').first().getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('.ag-mapa .ruta-linea').count(), 1);
+  assert.ok((await page.locator('.ag-mapa .ruta-punto').count()) >= 3, 'base, trabajos y vuelta');
+  await page.locator('[data-agenda-mapa]').first().click();
+  assert.equal(await page.locator('.ag-mapa').count(), 0, 'otra vez, se cierra');
+  // Compartir (sin menú del sistema, al portapapeles) y al calendario.
+  await page.locator('[data-accion="agenda-compartir"]').click();
+  await page.locator('[data-accion="agenda-compartir"]').filter({ hasText: 'Copiada' }).waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Agenda de trabajos · [^\n]+\n\n[^\n]+: salir \d\d:\d\d, volver \d\d:\d\d[^\n]*\n· \d\d:\d\d–\d\d:\d\d (Normal|Los dos) \(Getafe\)/);
+  const descargaAgenda = page.waitForEvent('download');
+  await page.locator('[data-accion="agenda-calendario"]').click();
+  const icsAg = await descargaAgenda;
+  assert.match(icsAg.suggestedFilename(), /^agenda-\d{4}-\d\d-\d\d\.ics$/);
+  const textoAg = (await readFile(await icsAg.path(), 'utf8')).replace(/\r\n /g, '');
+  assert.match(textoAg, /\r\nSUMMARY:Trabajo con dron · Getafe\r\n/);
   // «Cambiar» vuelve a abrir las preguntas con lo guardado.
   await page.locator('[data-accion="agenda-cambiar"]').click();
   assert.ok(await page.locator('#form-agenda').isVisible());
@@ -1383,7 +1402,13 @@ try {
     assert.ok(await pE.locator('#dlg-lugar').isVisible(), 'L abre el lugar');
     await pE.keyboard.type('2');
     assert.equal(await pE.locator('#pestana-prevision').getAttribute('aria-selected'), 'true', 'escribiendo, los números son números');
-    await pE.keyboard.press('Escape');
+    await pE.locator('#dlg-lugar [value="cerrar"]').click();
+    // El diálogo de un trabajo, ancho y con un mapa grande.
+    await pE.locator('#pestana-trabajos').click();
+    await pE.locator('[data-accion="nuevo-trabajo"]').click();
+    await pE.locator('#trab-mapa .mapa-zoom').waitFor();
+    const [dlg, mapaT] = [await caja('#dlg-trabajo'), await caja('#trab-mapa')];
+    assert.ok(dlg.width > 760 && mapaT.height > 400, `diálogo ${dlg.width} px, mapa ${mapaT.height} px de alto`);
     await ctxE.close();
   }
 

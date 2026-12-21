@@ -11,6 +11,7 @@
 
 import { distanciaKm } from './traza.js';
 import { fechasEntre, partesLocales } from './trabajos.js';
+import { doblar, escIcs, fechaIcs } from './planificado.js';
 
 // Nueve horas: la jornada ordinaria máxima del Estatuto de los Trabajadores
 // (art. 34.3), contando el coche, que también es trabajo. Se puede cambiar.
@@ -347,4 +348,92 @@ export function planesDeAgenda(agenda) {
         nota: `${x.trabajo.nombre}${x.de > 1 ? ` · jornada ${x.jornada} de ${x.de}` : ''} · de ${horaReloj(x.inicio)} a ${horaReloj(x.fin)}`,
       })),
   );
+}
+
+// ---------- Para contarla: texto, calendario y mapa ----------
+
+/** «1 h 35», «40 min» (redondeado a 5 minutos). */
+export function duracionTexto(h) {
+  const m = Math.round((h * 60) / 5) * 5;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}`;
+}
+const fmtDia = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const fechaCorta = (clave) => fmtDia.format(new Date(`${clave}T12:00:00Z`));
+const ESTADO_TEXTO = { ok: 'buen tiempo', precaucion: 'con precaución', 'sin-prevision': 'aún sin previsión' };
+
+/**
+ * El instante de una hora local de un día de la agenda, sacado de una parada
+ * con previsión (la previsión da el instante de cada hora local). Sin
+ * ninguna (día provisional), null.
+ */
+export function msDeHora(dia, hora) {
+  const x = dia.paradas.find((p) => p.ms !== null);
+  return x ? x.ms - (x.inicio - hora) * 3600000 : null;
+}
+
+/**
+ * La agenda en texto, para mandarla por WhatsApp a quien va contigo.
+ * @param {{dias: object[], sinSitio: object[], conduccion: number}} ag  organizarAgenda()
+ * @param {{base: object|null, desde: string, hasta: string}} ajustes
+ */
+export function textoAgenda(ag, ajustes) {
+  const { base } = ajustesAgenda(ajustes);
+  const lineas = [`Agenda de trabajos · ${fechaCorta(ajustes.desde)} – ${fechaCorta(ajustes.hasta)}${base?.nombre ? ` · desde ${base.nombre}` : ''}`];
+  for (const d of ag.dias) {
+    const coche = d.conduccion ? `, ${duracionTexto(d.conduccion)} de coche` : '';
+    lineas.push('', `${fechaCorta(d.clave)}${d.provisional ? ' (provisional)' : ''}: ${base ? `salir ${horaReloj(d.salida)}, volver ${horaReloj(d.vuelta)}` : `de ${horaReloj(d.paradas[0].inicio)} a ${horaReloj(d.paradas.at(-1).fin)}`}${coche}`);
+    for (const x of d.paradas) {
+      const sitio = x.trabajo.lugar.nombre ? ` (${x.trabajo.lugar.nombre})` : '';
+      const jornada = x.de > 1 ? `, jornada ${x.jornada} de ${x.de}` : '';
+      const motivos = x.estado === 'precaucion' && x.motivos.length ? `: ${x.motivos.join(', ').toLowerCase()}` : '';
+      lineas.push(`· ${horaReloj(x.inicio)}–${horaReloj(x.fin)} ${x.trabajo.nombre}${sitio}${jornada} — ${ESTADO_TEXTO[x.estado]}${motivos}`);
+    }
+  }
+  if (ag.sinSitio.length) lineas.push('', `Sin sitio: ${ag.sinSitio.map((x) => x.trabajo.nombre).join(', ')}.`);
+  return lineas.join('\n');
+}
+
+/**
+ * La agenda al calendario: un evento por día, de la salida a la vuelta, con
+ * los vuelos en la descripción. Los días provisionales no van (aún no se
+ * sabe a qué hora). Recordatorio la víspera, como los vuelos planificados.
+ */
+export function icsAgenda(ag, ajustes, ahora = Date.now()) {
+  const { base } = ajustesAgenda(ajustes);
+  const eventos = ag.dias
+    .filter((d) => !d.provisional && msDeHora(d, 0) !== null)
+    .flatMap((d) => {
+      const inicio = msDeHora(d, base ? d.salida : d.paradas[0].inicio - MONTAJE);
+      const fin = msDeHora(d, d.vuelta);
+      const sitios = [...new Set(d.paradas.map((x) => x.trabajo.lugar.nombre || x.trabajo.nombre))];
+      const detalle = d.paradas.map((x) => `${horaReloj(x.inicio)}–${horaReloj(x.fin)} ${x.trabajo.nombre}${x.trabajo.lugar.nombre ? ` (${x.trabajo.lugar.nombre})` : ''} — ${ESTADO_TEXTO[x.estado]}`);
+      const primera = d.paradas[0].trabajo.lugar;
+      return [
+        'BEGIN:VEVENT',
+        `UID:agenda-${d.clave}-${d.paradas.map((x) => x.trabajo.id).join('-')}@drone-forecast`,
+        `DTSTAMP:${fechaIcs(ahora)}`,
+        `DTSTART:${fechaIcs(inicio)}`,
+        `DTEND:${fechaIcs(fin)}`,
+        `SUMMARY:${escIcs(`Trabajo con dron · ${sitios.join(' + ')}`)}`,
+        `LOCATION:${escIcs(sitios.join(', '))}`,
+        `GEO:${primera.lat.toFixed(6)};${primera.lon.toFixed(6)}`,
+        `DESCRIPTION:${escIcs([...detalle, d.conduccion ? `${duracionTexto(d.conduccion)} de coche.` : '', 'Mira la previsión otra vez en Drone Forecast antes de salir.'].filter(Boolean).join('\n'))}`,
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${escIcs('Mira la previsión del trabajo de mañana')}`,
+        'TRIGGER:-PT18H',
+        'END:VALARM',
+        'END:VEVENT',
+      ];
+    });
+  if (!eventos.length) return null;
+  const lineas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Drone Forecast//Agenda de trabajos//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...eventos, 'END:VCALENDAR'];
+  return `${lineas.map(doblar).join('\r\n')}\r\n`;
+}
+
+/** Los puntos del recorrido de un día, para el mapa: base, paradas y base. */
+export function recorridoDia(dia, ajustes) {
+  const { base } = ajustesAgenda(ajustes);
+  const paradas = dia.paradas.map((x) => ({ lat: x.trabajo.lugar.lat, lon: x.trabajo.lugar.lon }));
+  return base ? [{ lat: base.lat, lon: base.lon }, ...paradas, { lat: base.lat, lon: base.lon }] : paradas;
 }

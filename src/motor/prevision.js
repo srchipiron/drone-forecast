@@ -47,6 +47,24 @@ export const AJUSTES_INICIALES = {
 const QUEDA_MINIMO = 20 * 60000;
 const aunSirve = (ahora) => (h) => h.ms + 3600000 - QUEDA_MINIMO > ahora;
 
+// Contar satélites es lo más caro de la previsión (posición de cada uno,
+// cada hora). Con las mismas órbitas, sitio, hora y altura sale lo mismo:
+// cambiar de dron o de misión no lo repite. Por lista de órbitas (WeakMap:
+// unas órbitas nuevas sueltan las viejas) y con tope de entradas.
+const memoSats = new WeakMap();
+function visiblesMemo(sats, ms, lat, lon, alturaKm) {
+  let m = memoSats.get(sats);
+  if (!m) memoSats.set(sats, (m = new Map()));
+  const clave = `${ms}|${lat}|${lon}|${alturaKm}`;
+  let r = m.get(clave);
+  if (!r) {
+    if (m.size > 5000) m.clear();
+    r = contarVisibles(sats, ms, lat, lon, alturaKm);
+    m.set(clave, r);
+  }
+  return r;
+}
+
 export function normalizarAjustes(a = {}) {
   // Lo guardado puede venir roto (null, un texto…): se parte de los iniciales.
   if (!a || typeof a !== 'object' || Array.isArray(a)) a = {};
@@ -167,7 +185,7 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
         seguidor: aj.panelSeguidor,
       }),
       kp: kpEn(kp, base.ms),
-      sats: sats.length ? contarVisibles(sats, base.ms, lugar.lat, lugar.lon, alturaKm) : null,
+      sats: sats.length ? visiblesMemo(sats, base.ms, lugar.lat, lugar.lon, alturaKm) : null,
       lluviaPrev3h: sumaPrevia(todas, k, 3),
       lluviaPrev6h: sumaPrevia(todas, k, 6),
       horasDesdeHelada: horasDesdeHelada(todas, k),

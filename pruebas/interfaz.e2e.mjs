@@ -324,6 +324,12 @@ try {
   await page.locator('#ahora .condicion').filter({ hasText: 'Irradiancia' }).waitFor({ state: 'attached' });
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:ajustes')).panelOrientacion), 225);
   await page.locator('[data-check="0"]').check();
+  assert.equal(await page.evaluate(() => document.activeElement?.dataset.check), '0', 'marcar no hace perder el foco');
+  // Abrir una hora con el teclado: el foco se queda en su botón tras repintar.
+  await page.locator('#horas tr.hora').first().locator('button').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('tr')?.matches('#horas tr.hora:first-of-type') && document.activeElement.getAttribute('aria-expanded')), 'true');
+  await page.keyboard.press('Enter');
   await page.reload();
   assert.ok(await page.locator('[data-check="0"]').isChecked(), 'la checklist se guarda');
   assert.equal(await page.inputValue('#sel-mision'), 'termografia_fv', 'los ajustes se guardan');
@@ -998,8 +1004,10 @@ try {
   assert.match(lineasCSV[0], /^\uFEFFFecha;Hora;Lugar;/, 'con BOM y separador «;»');
   assert.match(lineasCSV[1], /^\d{4}-\d\d-\d\d;\d\d:\d\d;"Getafe<img src=x onerror=""window\.__xss=1"">";40,30570;-3,73290;DJI [^;]+;[^;]+;120;(Verde|Ámbar|Rojo);[^]*;Regular;Rachas en la cresta <b>$/);
   await page.reload();
-  assert.match(await page.textContent('#diario-cuenta'), /\(1\)/, 'el diario se guarda');
+  // El diario oculto no se pinta: al abrir su pestaña, sí.
+  assert.equal(await page.textContent('#diario-cuenta'), '');
   await page.locator('[data-vista="diario"]').click();
+  assert.match(await page.textContent('#diario-cuenta'), /\(1\)/, 'el diario se guarda');
   await page.locator('[data-borrar-vuelo]').click();
   assert.equal(await page.locator('#diario .lista-vuelos li').count(), 0);
   await page.locator('[data-vista="prevision"]').click();

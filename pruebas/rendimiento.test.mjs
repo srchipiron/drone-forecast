@@ -35,3 +35,18 @@ test('rendimiento: fmtHora reutiliza su formateador, y una zona rara no rompe', 
   assert.match(fmtHora(AHORA, 'Zona/Inventada'), /^\d\d:\d\d$/, 'la hora del móvil antes que un fallo');
   assert.equal(fmtHora(NaN, 'Europe/Madrid'), '—');
 });
+
+test('rendimiento: con las mismas órbitas, cambiar de dron no vuelve a contar satélites', async () => {
+  const { leerPrevision } = await import('../src/motor/meteo.js');
+  const { construirPrevision } = await import('../src/motor/prevision.js');
+  const { AHORA, LUGAR, constelacionSintetica, respuestaOpenMeteo } = await import('./fixtures/sinteticos.mjs');
+  const meteo = leerPrevision(respuestaOpenMeteo());
+  const sats = constelacionSintetica(AHORA, 'GPS', 6, 6);
+  const a = construirPrevision({ meteo, satelites: sats, lugar: LUGAR, ajustes: { dron: 'mini4pro' }, ahora: AHORA });
+  const b = construirPrevision({ meteo, satelites: sats, lugar: LUGAR, ajustes: { dron: 'm3e' }, ahora: AHORA });
+  assert.equal(a.actual.sats, b.actual.sats, 'el mismo recuento, sin repetirlo');
+  // Otra altura de vuelo: otro recuento (se ven algo más).
+  const c = construirPrevision({ meteo, satelites: sats, lugar: LUGAR, ajustes: { dron: 'm3e', altitud: 30 }, ahora: AHORA });
+  assert.notEqual(a.actual.sats, c.actual.sats);
+  assert.deepEqual(a.actual.sats, construirPrevision({ meteo, satelites: [...sats], lugar: LUGAR, ajustes: {}, ahora: AHORA }).actual.sats, 'y da lo mismo que contándolos');
+});

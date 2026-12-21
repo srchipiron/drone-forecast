@@ -53,3 +53,13 @@ export function respuestaConjunto({ miembros = 40, viento = () => 3, exceso = 2 
   }
   return { latitude: 40.42, longitude: -3.7, elevation: 657, timezone: 'Europe/Madrid', hourly_units: { wind_speed_10m: 'm/s' }, hourly };
 }
+
+// WeatherNext 3 en la API de medias del conjunto: media y percentiles del
+// viento a 10 m, cada hora. p(k) → [P10, P25, P50, P75, P90].
+export function respuestaWN3({ media = () => 3, p = () => [2, 2.5, 3, 3.5, 4] } = {}) {
+  const inicio = Date.parse('2026-06-20T22:00:00Z') / 1000;
+  const t = Array.from({ length: 168 }, (_, k) => inicio + k * 3600);
+  const hourly = { time: t, wind_speed_10m: t.map((_, k) => media(k)) };
+  [10, 25, 50, 75, 90].forEach((q, i) => (hourly[`wind_speed_10m_p${q}`] = t.map((_, k) => p(k)[i])));
+  return { latitude: 40.42, longitude: -3.7, timezone: 'Europe/Madrid', hourly };
+}

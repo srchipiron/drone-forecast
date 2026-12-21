@@ -5,8 +5,8 @@ import { CAPAS, leerFormas, leerZonas, resumenZonas, urlConsultaEnaire, urlForma
 import { URL_KP, leerKp } from '../motor/kp.js';
 import { leerNubesAltura, leerNubesRejilla, rejillaNubes, urlNubesAltura, urlNubesRejilla } from '../motor/nubes.js';
 import { urlRejillaTiempo, veredictosRejilla } from '../motor/rejilla.js';
-import { leerBusqueda, leerConsenso, leerPrevision, urlBusqueda, urlConsenso, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
-import { leerConjunto, urlConjunto } from '../motor/conjunto.js';
+import { MODELOS_SEGUROS, leerBusqueda, leerConsenso, leerPrevision, sumarAlConsenso, urlBusqueda, urlConsenso, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
+import { MODELOS_CONJUNTO, URLS_WN3, WN3, leerConjuntos, leerWN3, urlConjunto, urlWN3 } from '../motor/conjunto.js';
 import { leerRelieve, urlRelieve } from '../motor/relieve.js';
 import { antiguedadDias, desdeOMM, satValido } from '../motor/satelites.js';
 import { almacen } from './almacen.js';
@@ -26,8 +26,8 @@ export async function cargarPrevision(lat, lon, { conConsenso = true } = {}) {
   const extra = (url) => (conConsenso ? pedir(url, 20000) : Promise.resolve(null));
   const [base, consenso, conjunto, relieve] = await Promise.allSettled([
     pedir(urlPrevision(lat, lon)),
-    extra(urlConsenso(lat, lon)),
-    extra(urlConjunto(lat, lon)),
+    conConsenso ? cargarConsenso(lat, lon) : Promise.resolve(null),
+    conConsenso ? cargarConjuntos(lat, lon) : Promise.resolve(null),
     extra(urlRelieve(lat, lon)),
   ]);
   if (base.status === 'rejected') throw base.reason;
@@ -57,11 +57,54 @@ export async function cargarPrevisionVarios(puntos) {
   return lista.map((r) => leerPrevision(r));
 }
 
+// Los escenarios de cada modelo, cada uno en su petición: si uno falla (o
+// Open-Meteo deja de servirlo), se sigue con los demás.
+async function cargarConjuntos(lat, lon) {
+  const ids = [...MODELOS_CONJUNTO.map((m) => m.id), WN3];
+  const r = await Promise.allSettled([...MODELOS_CONJUNTO.map((m) => pedir(urlConjunto(lat, lon, m.id), 20000)), cargarWN3(lat, lon)]);
+  const salida = {};
+  ids.forEach((id, i) => {
+    if (r[i].status === 'fulfilled' && r[i].value) salida[id] = r[i].value;
+  });
+  return Object.keys(salida).length ? salida : null;
+}
+
+// WeatherNext 3: se prueba en cada sitio posible de la API de medias hasta
+// que uno responde, y se recuerda cuál fue. Una respuesta sin sus datos
+// cuenta como fallo: así se pasa al siguiente.
+let baseWN3 = null;
+async function cargarWN3(lat, lon) {
+  for (const base of baseWN3 ? [baseWN3] : URLS_WN3) {
+    try {
+      const json = await pedir(urlWN3(lat, lon, base), 20000);
+      if (!leerWN3(json).media.size) continue;
+      baseWN3 = base;
+      return json;
+    } catch {
+      /* el siguiente */
+    }
+  }
+  return null;
+}
+
+// El acuerdo entre modelos va en una sola petición: si Open-Meteo rechaza un
+// modelo (lo retira o le cambia el nombre), se rechaza entera. Entonces se
+// pide otra vez solo con los de siempre.
+async function cargarConsenso(lat, lon) {
+  try {
+    return await pedir(urlConsenso(lat, lon), 20000);
+  } catch (e) {
+    if (!/HTTP 400/.test(e?.message)) throw e;
+    return pedir(urlConsenso(lat, lon, MODELOS_SEGUROS), 20000);
+  }
+}
+
 export function leerDescarga({ meteo, consenso, conjunto, relieve }) {
   return {
     meteo: leerPrevision(meteo),
-    consenso: consenso ? leerConsenso(consenso) : new Map(),
-    conjunto: conjunto ? leerConjunto(conjunto) : new Map(),
+    // WeatherNext 3 llega con los conjuntos, pero su media es un modelo más del acuerdo.
+    consenso: sumarAlConsenso(consenso ? leerConsenso(consenso) : new Map(), WN3, leerWN3(conjunto?.[WN3]).media),
+    conjunto: leerConjuntos(conjunto),
     relieve: leerRelieve(relieve),
   };
 }

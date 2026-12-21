@@ -6,7 +6,7 @@ import { fmtViento, puntoCardinal } from './unidades.js';
 
 import { ENGELANTE, HUMEDAD_VISIBLE, NIEBLA, NIEVE, TORMENTA } from './codigos.js';
 import { evaluarHoraMoto } from './moto.js';
-import { probabilidadViento } from './conjunto.js';
+import { NOMBRE_CONJUNTO, probabilidadViento } from './conjunto.js';
 
 // Los dos umbrales del viento: hasta «comodo» es verde, hasta «limite»
 // ámbar. Los usa el factor y el perfil de viento, para que digan lo mismo.
@@ -224,15 +224,26 @@ function fLuz(h, ctx) {
   );
 }
 
+// Discrepan si la distancia entre el modelo más alto y el más bajo pasa de
+// 4 m/s con 4 modelos (el criterio de siempre). Con más modelos esa
+// distancia crece sola, sin que discrepen más: se escala con la constante d2
+// del control estadístico de procesos (rango esperado de n valores en
+// desviaciones típicas).
+const D2 = { 2: 1.128, 3: 1.693, 4: 2.059, 5: 2.326, 6: 2.534, 7: 2.704, 8: 2.847 };
+export function umbralDiscrepancia(modelos) {
+  return (4 * (D2[Math.min(8, Math.max(2, modelos))] ?? D2[4])) / D2[4];
+}
+
 function fConsenso(h, ctx) {
   if (!Number.isFinite(h.dispersion) || !(h.modelos >= 2))
     return factor('consenso', 'Acuerdo entre modelos', 'sin-dato', '—');
+  const discrepan = h.dispersion >= umbralDiscrepancia(h.modelos);
   return factor(
     'consenso',
     'Acuerdo entre modelos',
-    h.dispersion >= 4 ? 'precaucion' : 'ok',
+    discrepan ? 'precaucion' : 'ok',
     `±${fmtViento(h.dispersion / 2, ctx.ajustes.unidades)}`,
-    `${h.modelos} modelos: ${h.dispersion >= 4 ? 'discrepan en el viento, fíate menos' : 'coinciden en el viento'}${
+    `${h.modelos} modelos: ${discrepan ? 'discrepan en el viento, fíate menos' : 'coinciden en el viento'}${
       h.valores
         ? ` (a 10 m: ${Object.entries(h.valores)
             .map(([m, x]) => `${NOMBRES_MODELO[m] ?? m} ${fmtViento(x, ctx.ajustes.unidades)}`)
@@ -255,13 +266,14 @@ function fEscenarios(h, ctx) {
   const u = ctx.ajustes.unidades;
   const pct = Math.round(r.p * 100);
   const estado = r.p >= PROB_ALTA ? 'no' : r.p >= PROB_MEDIA ? 'precaucion' : 'ok';
-  const quePasa = pct === 0 ? 'ninguno pasa' : `${Math.round(r.p * r.n)} pasan`;
+  // Lo que dice cada modelo: si discrepan entre ellos, se ve.
+  const porModelo = r.modelos.map((m) => `${NOMBRE_CONJUNTO[m.modelo] ?? m.modelo} ${Math.round(m.p * 100)} % (${m.n})`).join(' · ');
   return factor(
     'escenarios',
     'Probabilidad de viento fuerte',
     estado,
     `${pct} %`,
-    `De ${r.n} escenarios de ICON, ${quePasa} el límite de tu dron (${fmtViento(ctx.dron.maxViento, u)}). Viento probable a ${ctx.ajustes.altitud} m: ${fmtViento(r.p10, u)}–${fmtViento(r.p90, u)}`,
+    `Probabilidad de pasar el límite de tu dron (${fmtViento(ctx.dron.maxViento, u)}) en ${r.n} escenarios: ${porModelo}. Viento probable a ${ctx.ajustes.altitud} m: ${fmtViento(r.p10, u)}–${fmtViento(r.p90, u)}`,
   );
 }
 

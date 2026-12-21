@@ -119,7 +119,7 @@ function sumaPrevia(horas, k, n) {
  * @param {object} p
  * @param {{horas: object[], zona: string, elevacion: number}} p.meteo  leerPrevision()
  * @param {Map} [p.consenso]  leerConsenso()
- * @param {Map} [p.conjunto]  leerConjunto(): los escenarios del viento
+ * @param {Map} [p.conjunto]  leerConjuntos(): los escenarios del viento de cada modelo
  * @param {number[]|null} [p.relieve]  leerRelieve(): alturas del entorno
  * @param {object[]} [p.kp]  leerKp()
  * @param {object[]} [p.satelites]  formato de data/gnss.json
@@ -174,7 +174,7 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
       ...(consenso.get(base.ms) ?? { dispersion: null, modelos: 0 }),
       // Los escenarios del conjunto a la altura de vuelo; la probabilidad se
       // saca en el factor, con el límite del dron que se esté mirando.
-      escenarios: moto ? null : escenariosEnAltura(conjunto.get(base.ms), base.niveles[10], viento.valor),
+      escenarios: moto ? null : escenariosEnAltura(conjunto.get(base.ms), base.niveles[10], viento.valor, base.racha10),
     };
     // La peor racha de los modelos, llevada a la altura de vuelo como la
     // principal (mismo exceso sobre el viento medio que a 10 m).

@@ -1039,7 +1039,7 @@ async function abrirNovedades(desde = null) {
 
 function pintarPie() {
   $('#version').textContent = `v${VERSION}`;
-  const partes = ['Tiempo: Open-Meteo (5 modelos y 40 escenarios de ICON)', 'Kp: NOAA SWPC', 'Órbitas: CelesTrak'];
+  const partes = ['Tiempo: Open-Meteo (6 modelos; escenarios de ICON, ECMWF y WeatherNext)', 'Kp: NOAA SWPC', 'Órbitas: CelesTrak'];
   if (estado.descargado) partes.push(`previsión ${hace(estado.descargado)}`);
   if (estado.gnss.actualizado) {
     const origen = { despliegue: 'del despliegue', guardadas: 'guardadas', celestrak: 'de CelesTrak' }[estado.gnss.origen] ?? '';

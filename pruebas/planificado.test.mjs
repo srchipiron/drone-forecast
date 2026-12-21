@@ -39,7 +39,7 @@ test('plan: el estado es el de la PEOR de sus horas, con los motivos de esa', ()
 });
 
 test('plan: si la previsión no llega a todas sus horas no se juzga', () => {
-  const tarde = plan({ ms: Date.parse('2026-06-27T21:00:00Z'), horas: 2 }); // la última hora de la respuesta es 21:00 UTC del 27
+  const tarde = plan({ ms: Date.parse('2026-06-27T20:00:00Z'), horas: 2 }); // la última hora que se juzga es 20:00 UTC del 27 (la de 21:00 no trae lluvia ni rachas)
   assert.deepEqual(valorarPlan(tarde, prev()), { estado: 'sin-prevision', cubiertas: 1, motivos: [] });
   assert.equal(valorarPlan(plan({ ms: Date.parse('2026-07-10T08:00:00Z') }), prev()).cubiertas, 0);
 });

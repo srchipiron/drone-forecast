@@ -112,6 +112,14 @@ test('consenso: modelos que discrepan dejan en precaución', () => {
   assert.match(f(p.actual, 'consenso').detalle, /ECMWF 11 km\/h · GFS 32 km\/h/, 'el viento de cada modelo');
 });
 
+test('a las y 55 la hora en curso ya no es ventana: no da tiempo a despegar', () => {
+  const casi = Date.parse('2026-06-21T08:55:00Z');
+  const p = prev({}, {}, { ahora: casi });
+  assert.ok(p.dias[0].ventana.inicio >= Date.parse('2026-06-21T09:00:00Z'), new Date(p.dias[0].ventana.inicio).toISOString());
+  const pronto = prev({}, {}, { ahora: Date.parse('2026-06-21T08:30:00Z') });
+  assert.equal(pronto.dias[0].ventana.inicio, Date.parse('2026-06-21T08:00:00Z'), 'a las y media todavía cuenta');
+});
+
 test('mejor ventana: el tramo verde más largo; si no hay verde, el ámbar', () => {
   const H = 3600000;
   const hs = ['no', 'ok', 'ok', 'no', 'ok', 'ok', 'ok', 'precaucion'].map((estado, k) => ({ ms: k * H, estado }));

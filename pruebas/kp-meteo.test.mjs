@@ -28,7 +28,7 @@ test('Kp: basura no rompe', () => {
 
 test('Open-Meteo: se leen horas Unix, zona y elevación', () => {
   const m = leerPrevision(respuestaOpenMeteo());
-  assert.equal(m.horas.length, 168);
+  assert.equal(m.horas.length, 167, 'la última hora, sin su resumen de lluvia y rachas, se descarta');
   assert.equal(m.zona, 'Europe/Madrid');
   assert.equal(m.elevacion, 657);
   assert.equal(m.horas[0].ms, Date.parse('2026-06-20T22:00:00Z'));
@@ -71,4 +71,16 @@ test('búsqueda de lugares', () => {
 test('base de nubes por Espy', () => {
   assert.equal(techoNubes(20, 12), 1000);
   assert.equal(techoNubes(null, 12), null);
+});
+
+test('Kp: un hueco (null, vacío) o un valor imposible no pasa por Kp 0', () => {
+  const t = leerKp([
+    ['time_tag', 'kp', 'observed'],
+    ['2026-10-23 00:00:00', null, 'predicted'],
+    ['2026-10-23 03:00:00', '', 'predicted'],
+    ['2026-10-23 06:00:00', '12', 'predicted'],
+    ['2026-10-23 09:00:00', '0', 'predicted'],
+  ]);
+  assert.deepEqual(t.map((x) => x.kp), [0], 'solo el 0 de verdad');
+  assert.equal(kpEn(t, Date.parse('2026-10-23T01:00:00Z')), null);
 });

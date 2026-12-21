@@ -27,6 +27,15 @@ function escribir(clave, valor) {
   }
 }
 
+// Cuatro lugares: casa y los tres sitios de siempre. Cada previsión de 7 días
+// ocupa unos 100-200 kB y el navegador da unos 5 MB para todo.
+const CACHE_LUGARES = 4;
+// Lo guardado: una lista (desde 0.52) o el objeto suelto de antes.
+function previsionesGuardadas() {
+  const v = leer('cache', null);
+  return (Array.isArray(v) ? v : [v]).filter((c) => c && typeof c === 'object');
+}
+
 export const almacen = {
   ajustes: () => leer('ajustes', {}),
   guardarAjustes: (a) => escribir('ajustes', a),
@@ -34,9 +43,15 @@ export const almacen = {
   guardarLugar: (l) => escribir('lugar', l),
   favoritos: () => leer('favoritos', []),
   guardarFavoritos: (f) => escribir('favoritos', f),
-  // La última previsión descargada, para enseñar algo sin cobertura.
-  cache: () => leer('cache', null),
-  guardarCache: (c) => escribir('cache', c),
+  // Las últimas previsiones descargadas, una por lugar, para enseñar algo sin
+  // cobertura. Antes era una sola: mirar otro sitio con red borraba la de casa.
+  cache: (lat, lon) => previsionesGuardadas().find((c) => c.lat === lat && c.lon === lon) ?? null,
+  guardarCache(c) {
+    let lista = [c, ...previsionesGuardadas().filter((x) => x.lat !== c.lat || x.lon !== c.lon)].slice(0, CACHE_LUGARES);
+    // Almacenamiento lleno: se van soltando las más viejas hasta que quepa.
+    while (lista.length && !escribir('cache', lista)) lista = lista.slice(0, -1);
+    return lista.length > 0;
+  },
   // Órbitas bajadas de CelesTrak desde el móvil (unos 20 kB).
   orbitas: () => leer('orbitas', null),
   guardarOrbitas: (o) => escribir('orbitas', o),

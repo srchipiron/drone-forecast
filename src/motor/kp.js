@@ -10,6 +10,14 @@ function instante(texto) {
   return Date.parse(/Z|[+-]\d\d:?\d\d$/.test(s) ? s : `${s}Z`);
 }
 
+// Number(null) y Number('') dan 0, que pasaría por un Kp tranquilo: un hueco
+// en los datos de NOAA tiene que quedarse en hueco. El Kp va de 0 a 9.
+function numeroKp(v) {
+  if (v === null || v === undefined || String(v).trim() === '') return NaN;
+  const n = Number(v);
+  return n >= 0 && n <= 9 ? n : NaN;
+}
+
 export function leerKp(json) {
   if (!Array.isArray(json)) return [];
   let filas = json;
@@ -23,7 +31,7 @@ export function leerKp(json) {
   return filas
     .map((f) => ({
       desde: instante(f.time_tag),
-      kp: Number(f.kp ?? f.Kp),
+      kp: numeroKp(f.kp ?? f.Kp),
       observado: String(f.observed ?? '').toLowerCase() === 'observed',
     }))
     .filter((t) => Number.isFinite(t.desde) && Number.isFinite(t.kp))

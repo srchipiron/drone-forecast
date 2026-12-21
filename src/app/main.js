@@ -12,7 +12,7 @@ import { graficaDia } from '../motor/grafica.js';
 import { DRONES } from '../motor/drones.js';
 import { MISIONES, MODOS } from '../motor/misiones.js';
 import { leerNovedades, novedadesDesde } from '../motor/novedades.js';
-import { crearCopia, leerCopia } from '../motor/copia.js';
+import { crearCopia, favoritosValidos, leerCopia, lugarValido } from '../motor/copia.js';
 import { MARGEN_DIARIO, MAXIMO_PLANES, NOMBRE_ESTADO, anadirPlan, crearPlan, cuandoPlan, empeora, fasePlan, fijarAjustesPlanes, huecosPlan, icsPlan, planesValidos, puntosPlan, valorarPlan } from '../motor/planificado.js';
 import { construirPrevision, normalizarAjustes, resumenDias } from '../motor/prevision.js';
 import { MAXIMO_TRABAJOS, TIPOS_TRABAJO, combinarPrevisiones, crearTrabajo, organizarTodos, planesDeTrabajo, trabajosValidos } from '../motor/trabajos.js';
@@ -28,7 +28,7 @@ import { ETIQUETA, INTERVALO, comprobarAvisos } from './aviso.js';
 import { crearMapa } from './mapa.js';
 import { ampliarCaja, cajaDentro } from '../motor/mapa.js';
 import { buscarLugar, cargarKp, cargarPrevision, cargarSatelites, cargarFormasEnaire, cargarNubesAltura, cargarNubesRejilla, cargarRejillaVuelo, cargarNovedades, cargarPrevisionVarios, cargarSoloPrevision, consultarEnaire, leerDescarga } from './datos.js';
-import { mensajeUbicacion, pedirUbicacion } from './ubicacion.js';
+import { IMPRECISA, mensajeUbicacion, pedirUbicacion, textoPrecision } from './ubicacion.js';
 
 const $ = (s) => document.querySelector(s);
 const REFRESCO = 30 * 60000;
@@ -103,8 +103,8 @@ const CHECKLIST = [
 
 const estado = {
   ajustes: normalizarAjustes(almacen.ajustes()),
-  lugar: almacen.lugar(),
-  favoritos: almacen.favoritos(),
+  lugar: lugarValido(almacen.lugar()),
+  favoritos: favoritosValidos(almacen.favoritos()),
   meteo: null,
   consenso: new Map(),
   descargado: 0,
@@ -175,8 +175,10 @@ async function descargar() {
     almacen.guardarCache({ lat, lon, guardado: estado.descargado, ...crudo });
   } catch (e) {
     if (n !== estado.pedido) return;
-    const c = almacen.cache();
-    if (c && c.lat === lat && c.lon === lon) {
+    const c = almacen.cache(lat, lon);
+    // Ya había previsión en pantalla para este lugar (más nueva que lo
+    // guardado o igual): un refresco fallido no la cambia por nada.
+    if (c && !(estado.meteo && estado.descargado >= c.guardado)) {
       try {
         Object.assign(estado, leerDescarga(c), { descargado: c.guardado, desdeCache: true });
       } catch {
@@ -218,12 +220,17 @@ async function usarGPS() {
   try {
     const p = await pedirUbicacion(navigator.geolocation);
     if (estado.vecesLugar !== antes) return;
+    const precision = textoPrecision(p.coords.accuracy);
     ponerLugar({
       nombre: 'Mi ubicación',
-      zona: `${p.coords.latitude.toFixed(3)}, ${p.coords.longitude.toFixed(3)}`,
+      zona: `${p.coords.latitude.toFixed(3)}, ${p.coords.longitude.toFixed(3)}${precision ? ` · ${precision}` : ''}`,
       lat: p.coords.latitude,
       lon: p.coords.longitude,
     });
+    if (p.coords.accuracy > IMPRECISA) {
+      estado.error = `Ubicación aproximada (${precision}): el móvil no ha dado el GPS fino. Las zonas de ENAIRE pueden no ser las del sitio exacto; si estás cerca del borde de una, marca el punto en el mapa.`;
+      pintar();
+    }
   } catch (e) {
     estado.error = mensajeUbicacion(e);
     estado.fallo = `Ubicación: código ${e?.code ?? '?'} ${e?.message ?? ''}`.trim();
@@ -544,6 +551,7 @@ async function cargarEnaire() {
   if (estado.enaireDe === clave && estado.enaire && !['error', 'incompleto'].includes(estado.enaire.estado)) return;
   estado.enaireDe = clave;
   estado.enaire = null;
+  estado.enaireIntento = Date.now();
   const r = await consultarEnaire(estado.lugar.lat, estado.lugar.lon);
   if (estado.enaireDe !== clave) return; // el lugar cambió mientras tanto
   estado.enaire = r;
@@ -751,7 +759,7 @@ const COLUMNAS = [
   { id: 'viento', titulo: 'Viento', celda: (h, u) => `${flecha(h.dirAlt)}${esc(partesViento(h.vientoAlt, u)[0])}` },
   { id: 'rachas', titulo: 'Racha', celda: (h, u) => esc(partesViento(h.rachaAlt, u)[0]) },
   { id: 'temperatura', titulo: '°C', celda: (h) => (Number.isFinite(h.temp) ? Math.round(h.temp) : '—') },
-  { id: 'lluvia', titulo: 'Lluvia', celda: (h) => (TORMENTA.has(h.codigo) ? '⚡' : `${h.probLluvia ?? '—'}%`) },
+  { id: 'lluvia', titulo: 'Lluvia', celda: (h) => (TORMENTA.has(h.codigo) ? '⚡' : h.probLluvia == null ? '—' : `${h.probLluvia}%`) },
   // El cielo con su icono, como UAV Forecast; el color de la celda es el del techo de nubes.
   {
     id: 'techo',
@@ -1056,10 +1064,13 @@ function pintar() {
   $('#btn-recargar').classList.toggle('girando', estado.cargando);
   pintarPerfil();
   let p = null;
+  const CALCULO = 'No se pudo calcular la previsión: ';
   try {
     p = prevision();
+    // Si el fallo era del cálculo y ya calcula, el aviso sobra.
+    if (estado.error.startsWith(CALCULO)) estado.error = '';
   } catch (e) {
-    estado.error = `No se pudo calcular la previsión: ${e.message}`;
+    estado.error = `${CALCULO}${e.message}`;
   }
   pintarAviso(p);
   pintarAhora(p);
@@ -1082,11 +1093,29 @@ function recargarTodo() {
   meteoPlanes.clear();
   descargar();
   cargarEnaire();
-  if (!enMoto()) cargarKp().then((kp) => {
+  if (!enMoto()) cargarKp().then(ponerKp);
+}
+
+// Un Kp que no llegó ([] tras un fallo) no borra el que ya había: se
+// reintenta a los 10 min en vez de esperar las 3 h de siempre.
+const KP_CADA = 3 * 3600000;
+const KP_REINTENTO = 10 * 60000;
+function ponerKp(kp) {
+  if (kp?.length) {
     estado.kp = kp;
     estado.kpDescargado = Date.now();
-    pintar();
-  });
+  } else estado.kpDescargado = Date.now() - KP_CADA + KP_REINTENTO;
+  pintar();
+}
+
+// ENAIRE que falló (o respondió a medias): se vuelve a preguntar, como mucho
+// cada 5 min, al volver a la app, cada minuto con ella a la vista y al
+// recuperar la conexión. Sin esto el aviso de error se quedaba para siempre.
+const ENAIRE_REINTENTO = 5 * 60000;
+function reintentarEnaire() {
+  if (!['error', 'incompleto'].includes(estado.enaire?.estado)) return;
+  if (Date.now() - (estado.enaireIntento ?? 0) < ENAIRE_REINTENTO) return;
+  cargarEnaire();
 }
 
 // ---------- Diario de vuelos ----------
@@ -1172,14 +1201,25 @@ const mismoSitio = (a, b) => Boolean(a && b) && Math.abs(a.lat - b.lat) < 1e-4 &
 // el dron y la altura del plan y sin el acuerdo entre modelos (que el
 // instalador no descarga). Si no, la tarjeta diría «ha empeorado» por cosas
 // que nunca llegarían como aviso, o al revés.
+// Un trabajo con traza tiene hasta MAX_PUNTOS puntos y cada uno es una entrada.
+const MEMO_PLANES = 200;
 const memoPlanes = new Map();
+// Recuerda lo último usado y olvida lo más viejo (antes, al pasar de 40 se
+// borraba todo y, con muchos puntos de traza, se recalculaba cada vez).
+function recordar(mapa, clave, valor, maximo) {
+  mapa.delete(clave);
+  mapa.set(clave, valor);
+  while (mapa.size > maximo) mapa.delete(mapa.keys().next().value);
+}
 function previsionParaPlan(meteo, lugar, ajustes) {
   const clave = JSON.stringify([lugar.lat, lugar.lon, ajustes, horaEnCurso()]);
   const m = memoPlanes.get(clave);
-  if (m && m.meteo === meteo && m.kp === estado.kp && m.sats === estado.gnss.satelites) return m.valor;
+  if (m && m.meteo === meteo && m.kp === estado.kp && m.sats === estado.gnss.satelites) {
+    recordar(memoPlanes, clave, m, MEMO_PLANES);
+    return m.valor;
+  }
   const valor = construirPrevision({ meteo, kp: estado.kp, satelites: estado.gnss.satelites, lugar, ajustes });
-  if (memoPlanes.size > 40) memoPlanes.clear();
-  memoPlanes.set(clave, { meteo, kp: estado.kp, sats: estado.gnss.satelites, valor });
+  recordar(memoPlanes, clave, { meteo, kp: estado.kp, sats: estado.gnss.satelites, valor }, MEMO_PLANES);
   return valor;
 }
 
@@ -1199,7 +1239,7 @@ function previsionPlan(plan) {
     meteoPlanes.set(clave, { estado: 'cargando', meteo: m?.meteo ?? null, ms: Date.now() });
     cargarSoloPrevision(plan.lugar.lat, plan.lugar.lon)
       .then((meteo) => meteoPlanes.set(clave, { estado: 'listo', meteo, ms: Date.now() }))
-      .catch(() => meteoPlanes.set(clave, { estado: 'error', meteo: null, ms: Date.now() }))
+      .catch(() => meteoPlanes.set(clave, { estado: 'error', meteo: m?.meteo ?? null, ms: Date.now() })) // un fallo no borra la que había
       .finally(() => {
         pintarPlanes();
         pintarTrabajos();
@@ -1434,11 +1474,10 @@ function previsionPuntos(puntos, ajustes) {
   const clave = puntos.map((p) => `${p.lat},${p.lon}`).join(';');
   const m = meteoTrabajos.get(clave);
   if (!m || (m.estado !== 'cargando' && Date.now() - m.ms > REFRESCO)) {
-    if (meteoTrabajos.size > 20) meteoTrabajos.clear();
-    meteoTrabajos.set(clave, { estado: 'cargando', lista: m?.lista ?? null, ms: Date.now() });
+    recordar(meteoTrabajos, clave, { estado: 'cargando', lista: m?.lista ?? null, ms: Date.now() }, 20);
     cargarPrevisionVarios(puntos)
       .then((lista) => meteoTrabajos.set(clave, { estado: 'listo', lista, ms: Date.now() }))
-      .catch(() => meteoTrabajos.set(clave, { estado: 'error', lista: null, ms: Date.now() }))
+      .catch(() => meteoTrabajos.set(clave, { estado: 'error', lista: m?.lista ?? null, ms: Date.now() })) // un fallo no borra la que había
       .finally(() => {
         pintarTrabajos();
         pintarPlanes();
@@ -2676,7 +2715,15 @@ function enlazar() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (tocaDescargar()) descargar();
+    reintentarEnaire();
     if (estado.vista === 'rutas') rutasUI.mirar();
+  });
+  // Vuelve la conexión: lo que falló se pide ya, sin esperar al minuto.
+  window.addEventListener('online', () => {
+    estado.intento = 0;
+    estado.enaireIntento = 0;
+    if (tocaDescargar()) descargar();
+    reintentarEnaire();
   });
   // Cada hora en punto cambia «ahora»: se repinta sin descargar.
   setInterval(tic, 60000);
@@ -2698,13 +2745,11 @@ function tic() {
   }
   if (document.visibilityState !== 'visible') return;
   if (tocaDescargar()) descargar();
+  reintentarEnaire();
   if (estado.vista === 'rutas') rutasUI.tic();
-  if (!enMoto() && Date.now() - (estado.kpDescargado ?? 0) > 3 * 3600000) {
+  if (!enMoto() && Date.now() - (estado.kpDescargado ?? 0) > KP_CADA) {
     estado.kpDescargado = Date.now();
-    cargarKp().then((kp) => {
-      estado.kp = kp;
-      pintar();
-    });
+    cargarKp().then(ponerKp);
   }
 }
 
@@ -2775,8 +2820,8 @@ async function arrancar() {
   aplicarUso();
   enlazar();
   pintar();
-  const c = almacen.cache();
-  if (estado.lugar && c && c.lat === estado.lugar.lat && c.lon === estado.lugar.lon) {
+  const c = estado.lugar && almacen.cache(estado.lugar.lat, estado.lugar.lon);
+  if (c) {
     try {
       Object.assign(estado, leerDescarga(c), { descargado: c.guardado, desdeCache: true });
       pintar();
@@ -2795,10 +2840,8 @@ async function cargarDatosDron() {
   if (enMoto() || datosDronPedidos) return;
   datosDronPedidos = true;
   const [kp, gnss] = await Promise.all([cargarKp(), cargarSatelites()]);
-  estado.kp = kp;
-  estado.kpDescargado = Date.now();
   estado.gnss = gnss;
-  pintar();
+  ponerKp(kp);
 }
 
 arrancar();

@@ -35,6 +35,39 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.52.0 · 20-12-2026
+
+- **Compartir una ruta en moto.** Cada ruta tiene un botón «Compartir»:
+  manda por WhatsApp (o copia) cómo pinta la salida elegida, la hora de
+  llegada, desde qué kilómetro hay que tener ojo y las mejores salidas de
+  los próximos días, con el enlace a Moto Forecast.
+- **Sin cobertura, la previsión de tus sitios sigue ahí.** Antes solo se
+  guardaba la del último lugar que miraste: mirar otro sitio con red
+  borraba la de casa. Ahora se guardan los cuatro últimos.
+- **Un fallo de red ya no borra lo que tenías.** Si no se puede actualizar,
+  los vuelos planificados, los trabajos y el Kp se quedan con lo último que
+  llegó, en vez de quedarse en blanco.
+- **ENAIRE se vuelve a preguntar.** Si no respondió, la app lo intenta de
+  nuevo cada 5 min con ella abierta, al volver a ella y en cuanto vuelve la
+  cobertura. Antes el «no se pudo consultar» se quedaba para siempre.
+- **Tu ubicación, más fiable.** Ya no vale una posición de hace 10 min
+  (en coche son kilómetros): como mucho de hace 1 min. Si el móvil solo da
+  una aproximada (por antenas), pide el GPS fino; si aun así no llega, se
+  ve el «±» y un aviso, porque las zonas de ENAIRE pueden no ser las del
+  sitio exacto.
+- **La ventana de hoy no empieza en una hora que se acaba.** A las 12:55
+  la hora de las 12 ya no cuenta como ventana: no da tiempo a montar y
+  despegar (hacen falta al menos 20 min).
+- **Correcciones:**
+  - La última hora de la previsión salía sin rachas ni lluvia (Open-Meteo
+    no da la hora siguiente): ya no se enseña.
+  - Si el móvil tenía los datos guardados estropeados, la app se quedaba en
+    blanco: ahora arranca con lo que valga.
+  - Un hueco en los datos de Kp de NOAA ya no cuenta como Kp 0 (tranquilo).
+  - La columna de lluvia dice «—» sin dato, no «—%».
+  - El aviso «no se pudo calcular» se quita solo cuando ya calcula.
+  - Con muchos planes y trabajos con traza, la app va más fluida.
+
 ## 0.51.0 · 19-12-2026
 
 - **Moto Forecast en su propio enlace: `/moto`.** Abre la app ya en modo

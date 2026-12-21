@@ -5,7 +5,7 @@
 
 import { vientoRelativo } from '../motor/moto.js';
 import { construirPrevision } from '../motor/prevision.js';
-import { MAXIMO_RUTAS, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rutasValidas, trozosRuta } from '../motor/ruta.js';
+import { MAXIMO_RUTAS, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rutasValidas, textoRuta, trozosRuta } from '../motor/ruta.js';
 import { MAX_PUNTOS, centroDe, leerTraza, zoomParaVer } from '../motor/traza.js';
 import { fmtHora, fmtViento } from '../motor/unidades.js';
 import { almacen } from './almacen.js';
@@ -128,7 +128,7 @@ export function crearRutasUI({ esc, ajustes }) {
     const total = kmRuta(ruta);
     const cab = `<h3>${esc(ruta.nombre)}</h3>
       <p class="ruta-datos">${esc(km(total))}${ruta.fuente === 'fichero' ? '' : ' (estimado por carretera)'} · ${esc(duracion(horasHasta(total, ruta.velocidad)))} a ${ruta.velocidad} km/h con paradas</p>`;
-    const acciones = `<div class="acciones"><button type="button" class="boton-secundario" data-editar-ruta="${esc(ruta.id)}">Editar</button><button type="button" class="boton-secundario" data-borrar-ruta="${esc(ruta.id)}">Borrar</button></div>`;
+    const acciones = `<div class="acciones">${datos.get(ruta.id)?.meteos ? `<button type="button" data-compartir-ruta="${esc(ruta.id)}">Compartir</button>` : ''}<button type="button" class="boton-secundario" data-editar-ruta="${esc(ruta.id)}">Editar</button><button type="button" class="boton-secundario" data-borrar-ruta="${esc(ruta.id)}">Borrar</button></div>`;
     const d = datos.get(ruta.id);
     if (!d || !d.meteos) {
       const texto = d?.estado === 'error' ? `No se pudo descargar el tiempo de la ruta (${d.error}).` : 'Mirando el tiempo a lo largo de la ruta…';
@@ -142,7 +142,7 @@ export function crearRutasUI({ esc, ajustes }) {
     if ((elegida.get(ruta.id) ?? Infinity) < ahora - 3600000) elegida.delete(ruta.id);
     const sel = elegida.get(ruta.id) ?? null;
     const r = recorrido(ruta, d.muestras, ps, sel ?? ahora);
-    pintados.set(ruta.id, r);
+    pintados.set(ruta.id, { r, dias, zona, elegida: sel !== null });
     const titulo = sel === null ? `Si sales ahora (${fmtHora(ahora, zona)})` : `Saliendo el ${dia(sel, zona)} a las ${fmtHora(sel, zona)}`;
     const etiquetaDia = (clave, k) => (k === 0 && clave === ps[0].dias[0]?.clave ? 'Hoy' : k <= 1 && clave === ps[0].dias[1]?.clave ? 'Mañana' : dia(Date.parse(`${clave}T12:00:00Z`), 'UTC'));
     const botones = dias
@@ -198,7 +198,7 @@ export function crearRutasUI({ esc, ajustes }) {
       m = { caja: hueco, mapa };
       mapas.set(id, m);
     }
-    m.mapa.ponerRuta(ruta.puntos, true, trozosRuta(ruta, pintados.get(id)));
+    m.mapa.ponerRuta(ruta.puntos, true, trozosRuta(ruta, pintados.get(id)?.r));
   }
 
   /** Al abrir la pestaña (o volver a ella): pide lo que falte o haya caducado. */
@@ -370,12 +370,31 @@ export function crearRutasUI({ esc, ajustes }) {
       const ms = Number(a.ms);
       elegida.set(a.rutaSalida, elegida.get(a.rutaSalida) === ms ? null : ms);
       pintar();
-    } else if (a.recargarRuta) {
+    } else if (a.compartirRuta) compartir(a.compartirRuta, b);
+    else if (a.recargarRuta) {
       datos.delete(a.recargarRuta);
       const r = rutas.find((x) => x.id === a.recargarRuta);
       if (r) cargar(r);
     } else return false;
     return true;
+  }
+
+  // Con quien sales a rodar: el menú de compartir del móvil o, si no hay, al portapapeles.
+  async function compartir(id, boton) {
+    const ruta = rutas.find((x) => x.id === id);
+    const p = pintados.get(id);
+    if (!ruta || !p) return;
+    const url = `${location.href.split(/[?#]/)[0]}?uso=moto`;
+    const texto = textoRuta(ruta, p.r, p.dias, { zona: p.zona, elegida: p.elegida, url });
+    try {
+      if (navigator.share) await navigator.share({ title: `Moto Forecast · ${ruta.nombre}`, text: texto });
+      else {
+        await navigator.clipboard.writeText(texto);
+        boton.textContent = 'Copiado';
+      }
+    } catch {
+      /* cerrar el menú de compartir no es un fallo */
+    }
   }
 
   function enlazar() {

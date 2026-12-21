@@ -50,6 +50,11 @@ const COSTE = { dia: 4, ambar: 10, provisional: 6, sinSitio: 1000, retraso: 0.01
 // uno pone la suya.
 export const SALIDA_OFICINA = 8;
 export const SALIDA_LIMITES = [4, 12];
+// Los días de la semana que se trabaja (0 domingo … 6 sábado, como Date):
+// de lunes a viernes, la semana laboral habitual; quien sale el sábado lo
+// marca en Ajustes.
+export const LABORABLES = [1, 2, 3, 4, 5];
+export const diaSemana = (clave) => new Date(`${clave}T12:00:00Z`).getUTCDay();
 const VOLABLE = new Set(['ok', 'precaucion', 'sin-prevision']);
 const MAX_PERMUTAR = 5;
 
@@ -68,6 +73,7 @@ export function ajustesAgenda(a) {
     hasta: fecha(x.hasta),
     jornadaMax: Number.isFinite(j) && j >= JORNADA_LIMITES[0] && j <= JORNADA_LIMITES[1] ? j : JORNADA_MAX,
     // En cuartos de hora («08:15»).
+    laborables: Array.isArray(x.laborables) ? [...new Set(x.laborables.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : LABORABLES,
     salidaOficina: x.salidaOficina !== undefined && x.salidaOficina !== null && x.salidaOficina !== '' && Number.isFinite(o) && o >= SALIDA_LIMITES[0] && o <= SALIDA_LIMITES[1] ? Math.round(o * 4) / 4 : SALIDA_OFICINA,
   };
 }
@@ -196,7 +202,8 @@ function vecinoCercano(us, base) {
  * @returns {{dias: object[], sinSitio: object[], conduccion: number, km: number}}
  */
 export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
-  const { base, jornadaMax, salidaOficina } = ajustesAgenda(ajustes);
+  const { base, jornadaMax, salidaOficina, laborables } = ajustesAgenda(ajustes);
+  const trabaja = new Set(laborables);
   // Hoy no se sale antes de ahora (la hora siguiente, por redondear).
   const salidaDe = (u, dia) => (dia === u.hoy ? Math.max(salidaOficina, u.horaAhora + 1) : salidaOficina);
   const { desde, hasta } = ajustesAgenda(ajustes);
@@ -211,9 +218,10 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
     const hoy = partesLocales(ahora, p.zona).clave;
     const ini = [t.desde, hoy, desde ?? t.desde].sort().at(-1);
     const fin = [t.hasta, hasta ?? t.hasta].sort()[0];
-    const dias = ini <= fin ? fechasEntre(ini, fin) : [];
+    const enFechas = ini <= fin ? fechasEntre(ini, fin) : [];
+    const dias = enFechas.filter((c) => trabaja.has(diaSemana(c)));
     if (dias.length < (t.fraccionable || t.jornadas === 1 ? 1 : t.jornadas)) {
-      sinSitio.push({ trabajo: t, jornadas: t.jornadas, porQue: ini > fin && t.hasta >= hoy ? 'fuera-de-fechas' : 'sin-dias' });
+      sinSitio.push({ trabajo: t, jornadas: t.jornadas, porQue: ini > fin && t.hasta >= hoy ? 'fuera-de-fechas' : enFechas.length > dias.length ? 'sin-laborables' : 'sin-dias' });
       continue;
     }
     const horas = new Map(dias.map((c) => [c, horasDelDia(t, p, c, ahora)]));

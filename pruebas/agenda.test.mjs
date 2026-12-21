@@ -136,7 +136,8 @@ test('agenda: más allá de la previsión, días provisionales que no se apuntan
 });
 
 test('agenda: los ajustes que no valen se cambian por los de siempre', () => {
-  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30, salidaOficina: 2 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX, salidaOficina: 8 });
+  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30, salidaOficina: 2 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX, laborables: [1, 2, 3, 4, 5], salidaOficina: 8 });
+  assert.deepEqual(ajustesAgenda({ laborables: [6, 1, 1, 9, 'x', 2.5] }).laborables, [1, 6], 'días de la semana válidos, sin repetir');
   assert.equal(ajustesAgenda({ salidaOficina: '7.6' }).salidaOficina, 7.5, 'en cuartos de hora');
   assert.deepEqual(ajustesAgenda({ base: { nombre: 'Casa', lat: 1, lon: 2 }, desde: '2026-06-22', jornadaMax: '10' }).jornadaMax, 10);
   assert.equal(horasViaje(SITIOS.base, { lat: 36.8405, lon: -2.468 }), 0, 'a menos de 1 km, a pie');
@@ -173,4 +174,17 @@ test('agenda: en texto para el equipo, al calendario y en el mapa', () => {
   assert.equal(r.length, d.paradas.length + 2, 'base, paradas y vuelta a la base');
   assert.deepEqual(r[0], { lat: SITIOS.base.lat, lon: SITIOS.base.lon });
   assert.equal(recorridoDia(d, {}).length, d.paradas.length, 'sin base, solo las paradas');
+});
+
+test('agenda: solo los días que se trabaja (de lunes a viernes, si no se dice otra cosa)', () => {
+  // El 27 y el 28 de junio de 2026 son sábado y domingo.
+  const finde = trabajo('puerto', { desde: '2026-06-26', hasta: '2026-06-29' });
+  const a = agenda([[finde]]);
+  assert.deepEqual(a.dias.map((d) => d.clave), ['2026-06-26'], 'el viernes, no el fin de semana');
+  const soloFinde = trabajo('puerto', { desde: '2026-06-27', hasta: '2026-06-28' });
+  assert.equal(agenda([[soloFinde]]).sinSitio[0].porQue, 'sin-laborables');
+  assert.deepEqual(agenda([[soloFinde]], { laborables: [1, 2, 3, 4, 5, 6] }).dias.map((d) => d.clave), ['2026-06-27'], 'si se trabaja el sábado, el sábado');
+  // Dos jornadas seguidas que no caben antes del finde: viernes y lunes.
+  const dos = trabajo('puerto', { desde: '2026-06-26', hasta: '2026-06-29', jornadas: 2 });
+  assert.deepEqual(agenda([[dos]]).dias.map((d) => d.clave), ['2026-06-26', '2026-06-29'], 'seguidas en días de trabajo');
 });

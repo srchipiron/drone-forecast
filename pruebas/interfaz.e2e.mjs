@@ -951,16 +951,40 @@ try {
   assert.match(agDesde, /^\d{4}-\d\d-\d\d$/);
   assert.ok(agHasta > agDesde, 'las fechas de los permisos de los trabajos');
   // La oficina va en Ajustes: sin ella, cada día empieza en el primer trabajo.
-  assert.match(await page.textContent('#ag-oficina'), /^Sin oficina: cada día empieza en el primer trabajo · jornadas de hasta 9 h\./);
+  assert.match(await page.textContent('#ag-oficina'), /^Sin oficina: cada día empieza en el primer trabajo · de lunes a viernes, jornadas de hasta 9 h\./);
   await page.locator('#ag-oficina [data-accion="ir-oficina"]').click();
   assert.ok(await page.locator('#oficina').isVisible(), 'lleva a Ajustes, a la oficina');
   assert.match(await page.locator('#of-lugar option').first().textContent(), /\(el de la previsión\)$/);
   assert.equal(await page.inputValue('#of-salida'), '08:00');
   assert.equal(await page.inputValue('#of-jornada'), '9');
+  // Sin oficina, el mapa está en el lugar de la previsión y el nombre, apagado.
+  await page.locator('#of-mapa .mapa-zoom').waitFor();
+  assert.equal(await page.locator('#of-mapa .ruta-punto').count(), 0);
+  assert.ok(await page.isDisabled('#of-nombre'));
   await page.selectOption('#of-lugar', 'lugar');
+  assert.equal(await page.locator('#of-mapa .ruta-punto').count(), 1, 'la oficina, marcada en el mapa');
+  // Tocar el mapa la mueve ahí; el nombre se cambia y se queda.
+  await page.locator('#of-mapa').click({ position: { x: 60, y: 60 } });
+  assert.match(await page.textContent('#oficina-actual'), /^Oficina puesta en el mapa \(-?\d+\.\d{5}, -?\d+\.\d{5}\)\./);
+  await page.fill('#of-nombre', 'Nave <b>');
+  await page.locator('#of-nombre').dispatchEvent('change');
+  assert.match(await page.textContent('#oficina-actual'), /^Saliendo de Nave <b> a las /);
+  assert.equal(await page.locator('#of-lugar option').first().textContent(), 'Donde está ahora (Nave <b>)');
   await page.fill('#of-salida', '08:30');
   await page.locator('#of-salida').dispatchEvent('change');
-  assert.match(await page.textContent('#oficina-actual'), /^Saliendo de .+ a las 08:30 · jornadas de hasta 9 h\.$/);
+  assert.match(await page.textContent('#oficina-actual'), /^Saliendo de Nave <b> a las 08:30 · de lunes a viernes, jornadas de hasta 9 h\.$/);
+  // Los días que se trabaja: también el fin de semana (así la prueba no
+  // depende de qué día se pase).
+  await page.check('#of-dias input[value="6"]');
+  assert.match(await page.textContent('#oficina-actual'), / de lunes a sábado, /);
+  await page.check('#of-dias input[value="0"]');
+  assert.match(await page.textContent('#oficina-actual'), / todos los días, /);
+  for (const d of ['0', '1', '2', '3', '4', '5']) await page.uncheck(`#of-dias input[value="${d}"]`);
+  await page.locator('#of-dias input[value="6"]').click();
+  assert.ok(await page.isChecked('#of-dias input[value="6"]'), 'el último día no se deja quitar');
+  await page.check('#of-dias input[value="0"]');
+  for (const d of ['1', '2', '3', '4', '5', '6']) await page.check(`#of-dias input[value="${d}"]`);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:agenda')).laborables), [0, 1, 2, 3, 4, 5, 6]);
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:agenda')).salidaOficina), 8.5);
   await page.locator('#pestana-trabajos').click();
   assert.match(await page.textContent('#ag-oficina'), /^Saliendo de .+ a las 08:30/);

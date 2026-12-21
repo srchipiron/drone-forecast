@@ -35,6 +35,17 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.59.0 · 21-12-2026
+
+- **La oficina, en el mapa:** en Ajustes → Oficina se ve dónde está y,
+  tocando el mapa, la pones justo en su sitio. Tiene su propio **nombre**
+  (ya no sale «Punto del mapa»: si el sitio no tiene nombre, se llama
+  «Oficina» y lo puedes cambiar).
+- **Días que trabajáis:** por defecto de lunes a viernes; marca el sábado
+  (o el domingo) si salís también. La agenda no pone trabajos en los días
+  que no se trabaja, y si un trabajo solo tiene fechas en esos días, lo dice.
+  Las jornadas seguidas van en días de trabajo seguidos (viernes y lunes).
+
 ## 0.58.0 · 21-12-2026
 
 - **La oficina, en Ajustes:** de dónde salís cada día y **a qué hora**,

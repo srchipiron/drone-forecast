@@ -49,20 +49,31 @@ test('agenda: los dos de Almería el mismo día y Murcia en otro, que se come el
   const ida = horasViaje(SITIOS.base, SITIOS.murcia);
   assert.ok(ida > 2.2 && ida < 2.9, `a Murcia, unas 2 h y media de coche: ${ida}`);
   assert.ok(Math.abs(murcia.conduccion - 2 * ida) < 1e-9, 'ida y vuelta');
-  assert.ok(murcia.salida >= 7 - 1e-9, `con el mismo tiempo todo el día, no se sale antes de las 7: ${murcia.salida}`);
+  assert.ok(murcia.salida >= 8 - 1e-9, `no se sale antes de la hora de la oficina: ${murcia.salida}`);
+  assert.ok(Math.abs(a.conduccionMedia - a.conduccion / 2) < 1e-9, 'coche de media por día');
   const nijar = horasViaje(SITIOS.base, SITIOS.nijar);
   assert.ok(nijar > 0.5 && nijar < 0.9, `a Níjar, media hora larga: ${nijar}`);
   assert.ok(murcia.vuelta - murcia.salida <= JORNADA_MAX);
   // En Almería: primero el vuelo que antes se puede (a las 9) y luego el
   // otro, tras el coche y el montaje.
   const [a1, a2] = almeria.paradas;
-  assert.equal(a1.inicio, 9);
+  // Saliendo de la oficina a las 8 (por defecto): el coche y el montaje, y a
+  // volar en el primer cuarto de hora que cabe.
+  assert.equal(a1.inicio, Math.ceil((8 + a1.viaje + MONTAJE) * 4) / 4);
   assert.ok(a2.inicio >= a1.fin + a2.viaje + MONTAJE, 'da tiempo a llegar y montar');
-  assert.ok(Math.abs(almeria.salida - (9 - MONTAJE - a1.viaje)) < 1e-9 && a1.viaje > 0, `sale de casa a tiempo para llegar y montar a las 9: ${almeria.salida}`);
+  assert.equal(almeria.salida, 8, 'sale de la oficina a su hora (y espera los minutos del redondeo)');
+  assert.ok(Math.abs(almeria.jornada - (almeria.vuelta - 8)) < 1e-9, 'la jornada cuenta desde la salida de la oficina');
   assert.equal(a.sinSitio.length, 0);
-  // Si solo se puede volar a primera hora, se madruga.
-  const temprano = agenda([[trabajo('murcia', { horaInicio: 8 }), (k) => (k % 24 < 10 ? 2 : 20)]]);
-  assert.ok(temprano.dias[0].salida < 6, `madrugón: ${temprano.dias[0].salida}`);
+  // Si solo se puede volar a primera hora: saliendo a las 8 no se llega;
+  // saliendo a las 5, sí. Y si hay que esperar al buen tiempo, se sale más
+  // tarde, pero la jornada cuenta desde la hora de la oficina.
+  const temprano = (salidaOficina) => agenda([[trabajo('murcia', { horaInicio: 8 }), (k) => (k % 24 < 11 ? 2 : 20)]], { salidaOficina });
+  assert.equal(temprano(8).dias.length, 0);
+  assert.equal(temprano(8).sinSitio[0].porQue, 'lejos');
+  assert.equal(temprano(5).dias[0].salida, 5);
+  const tarde = agenda([[trabajo('puerto', { horaFin: 18 }), (k) => (k % 24 >= 14 ? 2 : 20)]]).dias[0];
+  assert.ok(tarde.salida > 13, `se sale cuando hace falta: ${tarde.salida}`);
+  assert.ok(Math.abs(tarde.jornada - (tarde.vuelta - 8)) < 1e-9);
   const planes = planesDeAgenda(a);
   assert.equal(planes.length, 3, 'un vuelo planificado por parada');
   // El segundo de Almería empieza a un cuarto de hora: el plan, desde la hora
@@ -125,7 +136,8 @@ test('agenda: más allá de la previsión, días provisionales que no se apuntan
 });
 
 test('agenda: los ajustes que no valen se cambian por los de siempre', () => {
-  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX });
+  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30, salidaOficina: 2 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX, salidaOficina: 8 });
+  assert.equal(ajustesAgenda({ salidaOficina: '7.6' }).salidaOficina, 7.5, 'en cuartos de hora');
   assert.deepEqual(ajustesAgenda({ base: { nombre: 'Casa', lat: 1, lon: 2 }, desde: '2026-06-22', jornadaMax: '10' }).jornadaMax, 10);
   assert.equal(horasViaje(SITIOS.base, { lat: 36.8405, lon: -2.468 }), 0, 'a menos de 1 km, a pie');
 });

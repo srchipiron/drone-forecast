@@ -9,7 +9,7 @@ const getafe = { nombre: 'Getafe', zona: 'Madrid', lat: 40.3057, lon: -3.7329 };
 const plan = crearPlan({ ms: AHORA + 86400000, horas: 2, lugar: getafe, zona: 'Europe/Madrid', estado: 'ok', ajustes: { dron: 'mini5pro' } });
 const trabajo = crearTrabajo({ nombre: 'Orto', lugar: getafe, tipo: 'fotogrametria', desde: '2026-11-25', hasta: '2026-11-30', horaInicio: 9, horaFin: 14, jornadas: 2, horasJornada: 2, fraccionable: true, ajustes: {} }, AHORA).trabajo;
 const vuelo = { id: 'v1', ms: AHORA - 86400000, lugar: getafe, dron: 'mini5pro', mision: 'recreativo', valoracion: 'bien', nota: '', prevision: { estado: 'ok' } };
-const datos = { ajustes: { dron: 'mini5pro', altitud: 90 }, lugar: getafe, favoritos: [getafe], diario: [vuelo], planes: [plan], trabajos: [trabajo], pantalla: 'sol', aviso: true };
+const datos = { ajustes: { dron: 'mini5pro', altitud: 90 }, lugar: getafe, favoritos: [getafe], diario: [vuelo], planes: [plan], trabajos: [trabajo], pantalla: 'sol', aviso: true, agenda: { base: { nombre: 'Oficina', lat: 36.84, lon: -2.46 }, salidaOficina: 8.5, jornadaMax: 10, desde: '2026-11-25', hasta: '2026-11-30' } };
 
 test('copia: lo que se exporta vuelve igual al importarlo', () => {
   const texto = crearCopia(datos, { version: '0.45.0', ahora: AHORA });
@@ -26,6 +26,9 @@ test('copia: lo que se exporta vuelve igual al importarlo', () => {
   assert.deepEqual(r.datos.trabajos, [trabajo]);
   assert.deepEqual(r.datos.diario, [vuelo]);
   assert.deepEqual([r.datos.pantalla, r.datos.aviso], ['sol', true]);
+  assert.deepEqual(r.datos.agenda, datos.agenda, 'la oficina y las fechas de la agenda viajan');
+  assert.equal(leerCopia(crearCopia({ ...datos, agenda: undefined }), AHORA).datos.agenda, null, 'una copia de antes, sin agenda');
+  assert.equal(leerCopia(crearCopia({ ...datos, agenda: { base: { lat: 'x' }, salidaOficina: 99 } }), AHORA).datos.agenda.salidaOficina, 8, 'validada');
   assert.equal(r.resumen, '1 favorito, 1 vuelo en el diario, 1 vuelo planificado, 1 trabajo');
 });
 

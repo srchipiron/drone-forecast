@@ -37,6 +37,14 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 
 ## 0.58.0 · 21-12-2026
 
+- **La oficina, en Ajustes:** de dónde salís cada día y **a qué hora**,
+  y la jornada máxima. La agenda cuenta el coche desde esa hora:
+  el primer vuelo es a la hora de salida más el viaje y el montaje, la
+  jornada cuenta desde que salís de la oficina (aunque ese día convenga
+  salir más tarde para esperar al buen tiempo), y si a un sitio no se llega
+  a tiempo, lo dice («demasiado lejos»). Cada día dice cuánto dura la
+  jornada, y el total, el coche de media al día. La agenda ya solo pregunta
+  las fechas de los permisos.
 - **La agenda, para el equipo:**
   - «Compartir» la manda en texto (WhatsApp, correo…): cada día con la
     hora de salir y volver, el coche y cada vuelo con su sitio y su tiempo.

@@ -950,8 +950,20 @@ try {
   const [agDesde, agHasta] = [await page.inputValue('#ag-desde'), await page.inputValue('#ag-hasta')];
   assert.match(agDesde, /^\d{4}-\d\d-\d\d$/);
   assert.ok(agHasta > agDesde, 'las fechas de los permisos de los trabajos');
-  assert.match(await page.locator('#ag-base option').first().textContent(), /\(el de la previsión\)$/);
-  assert.equal(await page.inputValue('#ag-jornada'), '9');
+  // La oficina va en Ajustes: sin ella, cada día empieza en el primer trabajo.
+  assert.match(await page.textContent('#ag-oficina'), /^Sin oficina: cada día empieza en el primer trabajo · jornadas de hasta 9 h\./);
+  await page.locator('#ag-oficina [data-accion="ir-oficina"]').click();
+  assert.ok(await page.locator('#oficina').isVisible(), 'lleva a Ajustes, a la oficina');
+  assert.match(await page.locator('#of-lugar option').first().textContent(), /\(el de la previsión\)$/);
+  assert.equal(await page.inputValue('#of-salida'), '08:00');
+  assert.equal(await page.inputValue('#of-jornada'), '9');
+  await page.selectOption('#of-lugar', 'lugar');
+  await page.fill('#of-salida', '08:30');
+  await page.locator('#of-salida').dispatchEvent('change');
+  assert.match(await page.textContent('#oficina-actual'), /^Saliendo de .+ a las 08:30 · jornadas de hasta 9 h\.$/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:agenda')).salidaOficina), 8.5);
+  await page.locator('#pestana-trabajos').click();
+  assert.match(await page.textContent('#ag-oficina'), /^Saliendo de .+ a las 08:30/);
   await page.fill('#ag-hasta', '2020-01-01');
   await page.locator('#form-agenda button[type="submit"]').click();
   assert.match(await page.textContent('#ag-error'), /va antes que la inicial/);
@@ -965,7 +977,9 @@ try {
   assert.equal(await page.locator('#form-agenda').isVisible(), false, 'organizada, el formulario se pliega');
   assert.equal(await page.locator('#agenda-plan .ag-parada').count(), 2, 'los dos trabajos, en la agenda');
   assert.match(await page.textContent('#agenda-plan .ag-parada'), /^\d\d:\d\d–\d\d:\d\d (Normal|Los dos)/);
-  assert.match(await page.textContent('#agenda-plan .ag-dia > .nota'), /^Sales a las \d\d:\d\d, vuelves sobre las \d\d:\d\d/);
+  const lineaDia = await page.textContent('#agenda-plan .ag-dia > .nota');
+  assert.match(lineaDia, /^Sales a las \d\d:\d\d, vuelves sobre las \d\d:\d\d.* · jornada de \d/);
+  assert.ok(lineaDia.match(/Sales a las (\d\d:\d\d)/)[1] >= '08:30', `no antes de la hora de la oficina: ${lineaDia}`);
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:agenda')).jornadaMax), 9);
   await page.locator('[data-accion="agenda-apuntar"]').click();
   assert.match(await page.textContent('#anuncio-agenda'), /^Apuntados 2 vuelos en «Vuelos planificados»/);

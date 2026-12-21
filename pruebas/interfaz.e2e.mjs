@@ -965,7 +965,19 @@ try {
   assert.equal(await page.locator('#of-mapa .ruta-punto').count(), 1, 'la oficina, marcada en el mapa');
   // Tocar el mapa la mueve ahí; el nombre se cambia y se queda.
   await page.locator('#of-mapa').click({ position: { x: 60, y: 60 } });
-  assert.match(await page.textContent('#oficina-actual'), /^Oficina puesta en el mapa \(-?\d+\.\d{5}, -?\d+\.\d{5}\)\./);
+  assert.match(await page.textContent('#oficina-actual'), /^Oficina guardada en el mapa \(-?\d+\.\d{5}, -?\d+\.\d{5}\)\./);
+  assert.match(await page.textContent('#oficina-actual'), /^Oficina guardada en el mapa/);
+  // «Estoy en la oficina»: sin permiso lo dice; con él, la pone donde estás.
+  await page.locator('[data-accion="oficina-gps"]').click();
+  await page.locator('#oficina-actual').filter({ hasText: /ubicación/i }).waitFor();
+  assert.doesNotMatch(await page.textContent('#oficina-actual'), /^Oficina guardada/);
+  await page.evaluate(() => {
+    navigator.geolocation.getCurrentPosition = (ok) => setTimeout(() => ok({ coords: { latitude: 36.84021, longitude: -2.46791, accuracy: 12 } }), 10);
+  });
+  await page.locator('[data-accion="oficina-gps"]').click();
+  await page.locator('#oficina-actual').filter({ hasText: /^Oficina guardada con tu ubicación/ }).waitFor();
+  assert.deepEqual(await page.evaluate(() => { const b = JSON.parse(localStorage.getItem('drone-forecast:agenda')).base; return [b.lat, b.lon]; }), [36.84021, -2.46791]);
+  await page.selectOption('#of-lugar', 'lugar');
   await page.fill('#of-nombre', 'Nave <b>');
   await page.locator('#of-nombre').dispatchEvent('change');
   assert.match(await page.textContent('#oficina-actual'), /^Saliendo de Nave <b> a las /);
@@ -1010,6 +1022,14 @@ try {
   const notasAgenda = await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:planes')).map((x) => x.nota).filter((n) => /^(Los dos|Normal)/.test(n)).sort());
   assert.equal(notasAgenda.length, 2);
   assert.match(notasAgenda[0], /^(Los dos|Normal) · de \d\d:\d\d a \d\d:\d\d$/);
+  // Fijar un trabajo: se queda en su día; soltarlo, la agenda vuelve a moverlo.
+  await page.locator('#agenda-plan [data-fijar="1"]').first().click();
+  assert.match(await page.textContent('#anuncio-agenda'), /fijado: la agenda ya no lo mueve\.$/);
+  assert.equal(await page.locator('#agenda-plan .ag-fijado').count(), 1);
+  assert.equal(await page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('drone-forecast:agenda')).fijados).length), 1);
+  await page.locator('#agenda-plan .ag-fijado').click();
+  assert.match(await page.textContent('#anuncio-agenda'), /suelto: /);
+  assert.equal(await page.locator('#agenda-plan .ag-fijado').count(), 0);
   // El día en el mapa: el recorrido de la base a los trabajos y vuelta.
   await page.locator('[data-agenda-mapa]').first().click();
   await page.locator('.ag-mapa .mapa-zoom').waitFor();

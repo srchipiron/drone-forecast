@@ -994,6 +994,10 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 
 .ag-parada.e-precaucion .ag-estado { color: var(--precaucion); }
 
+.ag-parada .enlace { min-height: 32px; margin-left: 0.4rem; font-size: 0.85rem; }
+
+.ag-parada.e-no .ag-estado { color: var(--no); font-weight: 650; }
+
 .ag-parada.e-ok .ag-estado { color: var(--ok); }
 
 .ag-fuera { color: var(--no); }

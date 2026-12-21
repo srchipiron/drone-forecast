@@ -95,7 +95,7 @@ export function trabajosValidos(lista) {
 }
 
 const formatos = new Map();
-function partesLocales(ms, zona) {
+export function partesLocales(ms, zona) {
   let f = formatos.get(zona);
   if (!f) {
     f = new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });

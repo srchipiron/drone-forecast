@@ -213,6 +213,10 @@ main { max-width: 720px; margin: 0 auto; padding: 0.75rem 12px calc(5.5rem + env
    días y la tabla de horas se deslizan en su sitio en vez de ensanchar la página. */
 .vista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
 
+/* Las dos columnas de la previsión solo existen en el ordenador: en el
+   móvil sus tarjetas son de la misma rejilla, en el orden de siempre. */
+.col-ahora, .col-dias { display: contents; }
+
 .vista > * { min-width: 0; }
 
 
@@ -720,6 +724,9 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 
 /* Mapa para elegir el punto: las teselas y la marca se colocan con transform. */
 .mapa { position: relative; height: 300px; margin-top: 0.6rem; overflow: hidden; border-radius: 14px; border: 1px solid var(--borde); background: var(--tarjeta-2); touch-action: none; cursor: grab; user-select: none; }
+.mapa:active { cursor: grabbing; }
+
+.mapa:focus-visible { outline: 3px solid var(--acento, #4c8dff); outline-offset: 2px; }
 
 .mapa-teselas img { position: absolute; left: 0; top: 0; width: 256px; height: 256px; max-width: none; }
 
@@ -938,6 +945,36 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 .nota-vuelo textarea { width: 100%; color: var(--texto); background: var(--tarjeta-2); border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.6rem; }
 
 /* ── Trabajos ────────────────────────────────────────────────────── */
+.form-agenda { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+
+.form-agenda fieldset { border: 0; margin: 0; padding: 0; }
+
+.form-agenda legend { font-weight: 650; margin-bottom: 0.3rem; }
+
+.form-agenda label { display: grid; gap: 0.25rem; }
+
+.fila-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+
+.ag-resumen { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
+
+.ag-dias { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.6rem; }
+
+.ag-dia { padding: 0.6rem 0.7rem; background: var(--tarjeta-2); border-radius: var(--radio-pequeno); border-left: 4px solid var(--ok); }
+
+.ag-dia.provisional { border-left-style: dashed; border-left-color: var(--borde); }
+
+.ag-dia.con-precaucion { border-left-color: var(--precaucion); }
+
+.ag-paradas { margin: 0.4rem 0 0; padding-left: 1.3rem; display: grid; gap: 0.3rem; }
+
+.ag-hora { font-variant-numeric: tabular-nums; font-weight: 650; }
+
+.ag-parada.e-precaucion .ag-estado { color: var(--precaucion); }
+
+.ag-parada.e-ok .ag-estado { color: var(--ok); }
+
+.ag-fuera { color: var(--no); }
+
 .lista-trabajos { list-style: none; margin: 0 0 0.6rem; padding: 0; display: grid; gap: 0.6rem; }
 
 .lista-trabajos:empty { display: none; }
@@ -1155,3 +1192,51 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 .leyenda-ruta .l-precaucion::before { border-top: 5px dashed var(--precaucion); }
 .leyenda-ruta .l-no::before { border-top: 6px dotted var(--no); }
 .ruta-punto.ruta-extremo { fill: #1f2937; }
+
+/* ── Ordenador ───────────────────────────────────────────────────────
+   Pantalla ancha: las pestañas pasan a una barra a la izquierda y la
+   previsión se parte en dos columnas (lo de ahora | los días y las horas),
+   para ver el veredicto y la tabla a la vez sin bajar. */
+@media (min-width: 1024px) {
+  .cabecera { padding-left: calc(96px + 12px); }
+  .pestanas {
+    inset: 0 auto 0 0;
+    width: 96px;
+    padding: calc(0.5rem + env(safe-area-inset-top)) 6px 0.5rem;
+    border-top: 0;
+    border-right: 1px solid var(--borde);
+    z-index: 6;
+  }
+  .pestanas [role="tablist"], :root[data-uso="moto"] .pestanas [role="tablist"] { grid-template-columns: 1fr; gap: 0.25rem; }
+  .pestanas button { min-height: 64px; border-radius: var(--radio-pequeno); font-size: 0.75rem; }
+  .pestanas button[aria-selected="true"] { background: color-mix(in srgb, var(--acento) 12%, transparent); }
+  main { max-width: none; margin: 0 0 0 96px; padding: 1rem 1.5rem 2rem; }
+  .vista { max-width: 1400px; margin: 0 auto; }
+  /* Trabajos, rutas, diario y ajustes: una columna de lectura cómoda. */
+  #vista-trabajos, #vista-rutas, #vista-diario, #vista-ajustes { max-width: 960px; }
+
+  #vista-prevision { grid-template-columns: minmax(360px, 5fr) minmax(0, 7fr); align-items: start; gap: 1rem 1.25rem; }
+  .col-ahora, .col-dias { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; align-content: start; }
+  .col-ahora { grid-column: 1; }
+  .col-dias { grid-column: 2; }
+  /* En el ordenador no hace falta deslizar: el ratón no arrastra. */
+  .horas, .dias { touch-action: auto; }
+  .rejilla-ajustes, fieldset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* Muy ancha: la semana entera en una fila. */
+@media (min-width: 1360px) {
+  .dias { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+}
+
+/* Con ratón: lo que se puede tocar se ilumina al pasar por encima, y las
+   pistas hablan de teclado en vez de deslizar. */
+.solo-raton { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .solo-raton { display: inline; }
+  .solo-tactil { display: none; }
+  #horas tr.hora { cursor: pointer; }
+  #horas tr.hora:hover > * { background-image: linear-gradient(color-mix(in srgb, var(--acento) 8%, transparent), color-mix(in srgb, var(--acento) 8%, transparent)); }
+  .dias .dia:hover, .pestanas button:hover { filter: brightness(0.97); }
+  .pestanas button:hover { color: var(--texto); }
+}

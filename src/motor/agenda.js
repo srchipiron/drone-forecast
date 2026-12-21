@@ -1,0 +1,350 @@
+// La agenda del equipo: todos los trabajos a la vez, como los hace una
+// persona (o un equipo) que sale cada día de su base con el coche. Junta en
+// un mismo día los que están cerca si hay buen tiempo en los dos y da tiempo
+// (viaje + montaje + vuelo, dentro de la jornada), y deja un día para el que
+// está lejos. Elige los días con mejor tiempo dentro de los permisos.
+//
+// Cada trabajo da tantas «jornadas» como pide; las que no se pueden partir
+// van en días seguidos. Cada día se recorre en el orden que menos alarga la
+// jornada, y cada vuelo, en la primera franja verde que cabe (o ámbar si no
+// hay verde que quepa).
+
+import { distanciaKm } from './traza.js';
+import { fechasEntre, partesLocales } from './trabajos.js';
+
+// Nueve horas: la jornada ordinaria máxima del Estatuto de los Trabajadores
+// (art. 34.3), contando el coche, que también es trabajo. Se puede cambiar.
+export const JORNADA_MAX = 9;
+export const JORNADA_LIMITES = [4, 14];
+// Media hora por sitio para llegar al punto, montar, la lista de
+// comprobación y recoger: lo habitual en un trabajo con un dron.
+export const MONTAJE = 0.5;
+// El coche: la distancia en línea recta por 1,3 (lo que se alargan las
+// carreteras de media frente a la recta; en España, de 1,2 a 1,4), a una
+// media que sube con la distancia: unos 50 km/h en un trayecto corto (pueblo,
+// ciudad, caminos) y casi 95 en uno largo, que es casi todo autovía
+// (Almería–Murcia, 220 km: unas 2 h 20, como dan los navegadores). Más diez
+// minutos por tramo para salir, aparcar y llegar al punto. A menos de 1 km,
+// a pie.
+const RODEO = 1.3;
+const ARRANQUE = 1 / 6;
+export const velocidadMedia = (km) => 50 + 45 * (1 - Math.exp(-km / 60));
+export function horasViaje(a, b) {
+  const d = distanciaKm(a, b);
+  if (d < 1) return 0;
+  const km = d * RODEO;
+  return km / velocidadMedia(km) + ARRANQUE;
+}
+export const kmViaje = (a, b) => distanciaKm(a, b) * RODEO;
+
+// Lo que cuesta cada cosa al comparar agendas: un día de trabajo más cuenta
+// como cuatro horas de coche; volar en ámbar, como diez (antes se busca otro
+// día o se conduce); un día aún sin previsión, como seis (puede salir bien o
+// mal: mejor que el ámbar seguro, peor que el verde). Una jornada sin sitio
+// cuesta más que cualquier otra cosa. Y a igualdad, antes que después.
+const COSTE = { dia: 4, ambar: 10, provisional: 6, sinSitio: 1000, retraso: 0.01, madrugon: 0.5 };
+// Salir de casa antes de las 7 cuesta media hora de coche por cada hora de
+// madrugón: con el mismo tiempo, mejor volar a las 11 saliendo a las 8 que a
+// las 9 saliendo a las 6. Si solo hay buen tiempo temprano, se madruga.
+export const SALIDA_TEMPRANA = 7;
+const VOLABLE = new Set(['ok', 'precaucion', 'sin-prevision']);
+const MAX_PERMUTAR = 5;
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+/** Ajustes de la agenda guardados o del formulario: lo que no vale, fuera. */
+export function ajustesAgenda(a) {
+  const x = a && typeof a === 'object' ? a : {};
+  const b = x.base;
+  const base = b && Number.isFinite(b.lat) && Number.isFinite(b.lon) && Math.abs(b.lat) <= 90 && Math.abs(b.lon) <= 180 ? { nombre: String(b.nombre ?? '').slice(0, 120), lat: b.lat, lon: b.lon } : null;
+  const fecha = (s) => (typeof s === 'string' && FECHA.test(s) ? s : null);
+  const j = Number(x.jornadaMax);
+  return {
+    base,
+    desde: fecha(x.desde),
+    hasta: fecha(x.hasta),
+    jornadaMax: Number.isFinite(j) && j >= JORNADA_LIMITES[0] && j <= JORNADA_LIMITES[1] ? j : JORNADA_MAX,
+  };
+}
+
+/**
+ * Las horas en que se puede volar un trabajo un día, por hora local. Con
+ * previsión que cubre su horario, las de la previsión (las que no han
+ * pasado); si no, todo el horario «sin previsión», y el día es provisional.
+ */
+function horasDelDia(t, p, clave, ahora) {
+  const d = p?.dias.find((x) => x.clave === clave);
+  const porHora = new Map();
+  const cubre = d && d.horas.some((h) => partesLocales(h.ms, p.zona).hora >= t.horaFin - 1);
+  if (cubre) {
+    for (const h of d.horas) {
+      const { hora } = partesLocales(h.ms, p.zona);
+      if (hora < t.horaInicio || hora >= t.horaFin || h.ms < ahora) continue;
+      const motivos = h.estado === 'precaucion' ? h.factores.filter((f) => f.estado === 'precaucion').map((f) => f.nombre) : [];
+      porHora.set(hora, { estado: h.estado, ms: h.ms, motivos });
+    }
+    return { provisional: false, porHora };
+  }
+  for (let hora = t.horaInicio; hora < t.horaFin; hora++) porHora.set(hora, { estado: 'sin-prevision', ms: null, motivos: [] });
+  return { provisional: true, porHora };
+}
+
+// La primera franja de n horas seguidas desde la hora `desde`: verde si
+// `verde`, si no cualquiera volable. Empieza en cualquier cuarto de hora
+// (llegar a las 12:10 y volar a las 12:15, no a las 13): la previsión es
+// por horas, así que cada hora que la franja toca tiene que valer.
+const CUARTO = 0.25;
+function franja(u, dia, desde, verde) {
+  const h = u.horas.get(dia);
+  const n = u.trabajo.horasJornada;
+  for (let s = Math.max(Math.ceil(desde / CUARTO - 1e-9) * CUARTO, u.trabajo.horaInicio); s + n <= u.trabajo.horaFin + 1e-9; s += CUARTO) {
+    let vale = true;
+    for (let i = Math.floor(s); i < Math.ceil(s + n - 1e-9) && vale; i++) {
+      const x = h.porHora.get(i);
+      vale = Boolean(x) && (verde ? x.estado === 'ok' || x.estado === 'sin-prevision' : VOLABLE.has(x.estado));
+    }
+    if (vale) return s;
+  }
+  return null;
+}
+
+/**
+ * Un día con estas jornadas en este orden: cada una en su franja (probando la
+ * primera verde y la primera volable), y la que menos cuesta.
+ * @returns {{coste: number, paradas: object[], salida: number, vuelta: number, conduccion: number, km: number} | null}
+ */
+function recorrer(orden, dia, base, jornadaMax) {
+  let mejor = null;
+  const paradas = [];
+  const paso = (i, t, pos) => {
+    if (i === orden.length) {
+      const vuelta = t + (base ? horasViaje(pos, base) : 0);
+      const primera = paradas[0];
+      const salida = primera.inicio - MONTAJE - primera.viaje;
+      if (vuelta - salida > jornadaMax + 1e-9) return;
+      const conduccion = paradas.reduce((s, x) => s + x.viaje, 0) + (base ? horasViaje(pos, base) : 0);
+      const km = paradas.reduce((s, x) => s + x.km, 0) + (base ? kmViaje(pos, base) : 0);
+      const ambar = paradas.filter((x) => x.estado === 'precaucion').length;
+      const prov = paradas.filter((x) => x.estado === 'sin-prevision').length;
+      // A igualdad, el día que acaba antes.
+      const madrugon = base ? Math.max(0, SALIDA_TEMPRANA - salida) : 0;
+      const coste = COSTE.dia + conduccion + COSTE.ambar * ambar + COSTE.provisional * prov + COSTE.madrugon * madrugon + vuelta * 1e-4;
+      if (!mejor || coste < mejor.coste) mejor = { coste, paradas: paradas.map((x) => ({ ...x })), salida, vuelta, conduccion, km };
+      return;
+    }
+    const u = orden[i];
+    const viaje = pos ? horasViaje(pos, u.lugar) : 0;
+    const km = pos ? kmViaje(pos, u.lugar) : 0;
+    // La primera parada, lo antes posible o sin salir antes de las 7.
+    const desdes = i === 0 ? [0, ...(base ? [SALIDA_TEMPRANA + viaje + MONTAJE] : [])] : [t + viaje + MONTAJE];
+    const vistas = new Set();
+    for (const [desde, verde] of desdes.flatMap((d) => [[d, true], [d, false]])) {
+      const k = franja(u, dia, desde, verde);
+      if (k === null || vistas.has(k)) continue;
+      vistas.add(k);
+      const n = u.trabajo.horasJornada;
+      const horas = [];
+      for (let j = Math.floor(k); j < Math.ceil(k + n - 1e-9); j++) horas.push(u.horas.get(dia).porHora.get(j));
+      const estado = horas.some((x) => x.estado === 'precaucion') ? 'precaucion' : horas.some((x) => x.estado === 'sin-prevision') ? 'sin-prevision' : 'ok';
+      paradas.push({ u, inicio: k, fin: k + n, ms: horas[0].ms === null ? null : horas[0].ms + (k - Math.floor(k)) * 3600000, msHora: horas[0].ms, horasTocadas: horas.length, estado, motivos: [...new Set(horas.flatMap((x) => x.motivos))], viaje, km });
+      paso(i + 1, k + n, u.lugar);
+      paradas.pop();
+    }
+  };
+  // La primera parada sale de la base (o empieza allí si no hay base).
+  const salir = (i, t, pos) => (i === 0 && base ? paso(0, t, base) : paso(i, t, pos));
+  salir(0, 0, null);
+  return mejor;
+}
+
+function permutaciones(xs) {
+  if (xs.length <= 1) return [xs];
+  return xs.flatMap((x, i) => permutaciones([...xs.slice(0, i), ...xs.slice(i + 1)]).map((r) => [x, ...r]));
+}
+
+// El vecino más cercano desde la base: para días con muchas paradas, donde
+// probar todos los órdenes sería demasiado.
+function vecinoCercano(us, base) {
+  const quedan = [...us];
+  const orden = [];
+  let pos = base ?? quedan[0].lugar;
+  while (quedan.length) {
+    quedan.sort((a, b) => distanciaKm(pos, a.lugar) - distanciaKm(pos, b.lugar));
+    const x = quedan.shift();
+    orden.push(x);
+    pos = x.lugar;
+  }
+  return orden;
+}
+
+/**
+ * Organiza todos los trabajos como una agenda de días.
+ * @param {Array<{trabajo: object, p: {zona: string, dias: object[]}|null}>} lista
+ *   construirPrevision() de cada trabajo con sus ajustes (null: aún sin previsión)
+ * @param {{base: object|null, desde: string|null, hasta: string|null, jornadaMax: number}} ajustes
+ * @returns {{dias: object[], sinSitio: object[], conduccion: number, km: number}}
+ */
+export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
+  const { base, jornadaMax } = ajustesAgenda(ajustes);
+  const { desde, hasta } = ajustesAgenda(ajustes);
+  const sinSitio = [];
+  const unidades = [];
+  const grupos = [];
+  for (const { trabajo: t, p } of lista) {
+    if (!p) {
+      sinSitio.push({ trabajo: t, jornadas: t.jornadas, porQue: 'sin-datos' });
+      continue;
+    }
+    const hoy = partesLocales(ahora, p.zona).clave;
+    const ini = [t.desde, hoy, desde ?? t.desde].sort().at(-1);
+    const fin = [t.hasta, hasta ?? t.hasta].sort()[0];
+    const dias = ini <= fin ? fechasEntre(ini, fin) : [];
+    if (dias.length < (t.fraccionable || t.jornadas === 1 ? 1 : t.jornadas)) {
+      sinSitio.push({ trabajo: t, jornadas: t.jornadas, porQue: ini > fin && t.hasta >= hoy ? 'fuera-de-fechas' : 'sin-dias' });
+      continue;
+    }
+    const horas = new Map(dias.map((c) => [c, horasDelDia(t, p, c, ahora)]));
+    const us = [...Array(t.jornadas)].map((_, i) => ({ id: `${t.id}#${i}`, trabajo: t, lugar: { lat: t.lugar.lat, lon: t.lugar.lon }, dias, horas, zona: p.zona }));
+    unidades.push(...us);
+    if (t.jornadas > 1 && !t.fraccionable) grupos.push({ us, seguidos: true, trabajo: t });
+    else for (const u of us) grupos.push({ us: [u], seguidos: false, trabajo: t });
+  }
+  const todos = [...new Set(unidades.flatMap((u) => u.dias))].sort();
+  const indice = new Map(todos.map((c, i) => [c, i]));
+
+  /** @type {Map<string, string>} jornada → día */
+  const asignado = new Map();
+  const memo = new Map();
+  const enDia = (dia) => unidades.filter((u) => asignado.get(u.id) === dia);
+  // El mejor recorrido de un día con estas jornadas (o null si no caben).
+  function costeDia(dia, us) {
+    if (!us.length) return { coste: 0 };
+    const clave = `${dia}|${us.map((u) => u.id).sort().join(',')}`;
+    if (memo.has(clave)) return memo.get(clave);
+    const ordenes = us.length <= MAX_PERMUTAR ? permutaciones(us) : [vecinoCercano(us, base)];
+    let mejor = null;
+    for (const o of ordenes) {
+      const r = recorrer(o, dia, base, jornadaMax);
+      if (r && (!mejor || r.coste < mejor.coste)) mejor = r;
+    }
+    memo.set(clave, mejor);
+    return mejor;
+  }
+  // Dónde puede ir un grupo: días seguidos (o uno) dentro de sus fechas,
+  // sin compartir día con otra jornada del mismo trabajo.
+  function colocaciones(g) {
+    const ds = g.us[0].dias;
+    const salida = [];
+    for (let s = 0; s + g.us.length <= ds.length; s++) {
+      const tramo = ds.slice(s, s + g.us.length);
+      if (g.seguidos && tramo.some((c, i) => i && indice.get(c) !== indice.get(tramo[i - 1]) + 1)) continue;
+      if (unidades.some((u) => u.trabajo === g.trabajo && !g.us.includes(u) && tramo.includes(asignado.get(u.id)))) continue;
+      salida.push(tramo);
+    }
+    return salida;
+  }
+  // Lo que cambia el coste total al poner el grupo en estos días.
+  function delta(g, tramo) {
+    let d = 0;
+    for (let i = 0; i < tramo.length; i++) {
+      const antes = enDia(tramo[i]);
+      const despues = costeDia(tramo[i], [...antes, g.us[i]]);
+      if (!despues) return null;
+      d += despues.coste - costeDia(tramo[i], antes).coste + COSTE.retraso * indice.get(tramo[i]);
+    }
+    return d;
+  }
+  function colocar(g) {
+    let mejor = null;
+    for (const tramo of colocaciones(g)) {
+      const d = delta(g, tramo);
+      if (d !== null && (!mejor || d < mejor.d - 1e-9)) mejor = { d, tramo };
+    }
+    if (mejor) g.us.forEach((u, i) => asignado.set(u.id, mejor.tramo[i]));
+    return Boolean(mejor);
+  }
+
+  // Primero lo más urgente (el permiso que antes acaba), y de lo igual, lo
+  // que menos días tiene para elegir.
+  grupos.sort((a, b) => (a.trabajo.hasta < b.trabajo.hasta ? -1 : a.trabajo.hasta > b.trabajo.hasta ? 1 : a.us[0].dias.length - b.us[0].dias.length || (a.us[0].id < b.us[0].id ? -1 : 1)));
+  for (const g of grupos) colocar(g);
+  // Y luego se mejora: cada grupo se quita y se vuelve a poner donde menos
+  // cuesta, ahora que se sabe dónde están los demás (así se juntan en un
+  // día los que quedaron sueltos). Nunca empeora: su sitio de antes sigue ahí.
+  for (let vuelta = 0; vuelta < 4; vuelta++) {
+    let cambios = 0;
+    for (const g of grupos) {
+      const antes = g.us.map((u) => asignado.get(u.id)).join();
+      g.us.forEach((u) => asignado.delete(u.id));
+      colocar(g);
+      if (g.us.map((u) => asignado.get(u.id)).join() !== antes) cambios++;
+    }
+    if (!cambios) break;
+  }
+
+  for (const g of grupos) {
+    if (asignado.has(g.us[0].id)) continue;
+    // Sin sitio: ¿por el tiempo, o porque ni yendo solo un día cabe?
+    const solo = g.us[0].dias.some((c) => recorrer([g.us[0]], c, base, Infinity));
+    const lejos = solo && !g.us[0].dias.some((c) => recorrer([g.us[0]], c, base, jornadaMax));
+    const ya = sinSitio.find((x) => x.trabajo === g.trabajo);
+    if (ya) ya.jornadas += g.us.length;
+    else sinSitio.push({ trabajo: g.trabajo, jornadas: g.us.length, porQue: lejos ? 'lejos' : 'tiempo' });
+  }
+
+  // Las jornadas de cada trabajo se numeran por fecha.
+  const numero = new Map();
+  for (const t of new Set(unidades.map((u) => u.trabajo))) {
+    unidades
+      .filter((u) => u.trabajo === t && asignado.has(u.id))
+      .sort((a, b) => (asignado.get(a.id) < asignado.get(b.id) ? -1 : 1))
+      .forEach((u, i) => numero.set(u.id, i + 1));
+  }
+  const dias = [...new Set(asignado.values())].sort().map((clave) => {
+    const r = costeDia(clave, enDia(clave));
+    return {
+      clave,
+      provisional: r.paradas.some((x) => x.estado === 'sin-prevision'),
+      salida: r.salida,
+      vuelta: r.vuelta,
+      conduccion: r.conduccion,
+      km: r.km,
+      paradas: r.paradas.map((x) => ({
+        trabajo: x.u.trabajo,
+        jornada: numero.get(x.u.id),
+        de: x.u.trabajo.jornadas,
+        inicio: x.inicio,
+        fin: x.fin,
+        ms: x.ms,
+        msHora: x.msHora,
+        horasTocadas: x.horasTocadas,
+        estado: x.estado,
+        motivos: x.motivos,
+        viaje: x.viaje,
+        km: x.km,
+      })),
+    };
+  });
+  return { dias, sinSitio, conduccion: dias.reduce((s, d) => s + d.conduccion, 0), km: dias.reduce((s, d) => s + d.km, 0) };
+}
+
+const hhmm = (h) => `${String(Math.floor(h + 1e-9)).padStart(2, '0')}:${String(Math.round((h - Math.floor(h + 1e-9)) * 60)).padStart(2, '0')}`;
+/** Una hora local con decimales en «09:45» (redondeada a 5 minutos). */
+export const horaReloj = (h) => hhmm(Math.round(h * 12) / 12);
+
+/**
+ * Los vuelos planificados de la agenda: uno por parada con previsión. Los
+ * vuelos planificados van por horas enteras: el plan tapa todas las horas
+ * que toca el vuelo (así el aviso las mira todas) y la nota dice la hora justa.
+ */
+export function planesDeAgenda(agenda) {
+  return agenda.dias.flatMap((d) =>
+    d.paradas
+      .filter((x) => x.ms !== null)
+      .map((x) => ({
+        trabajo: x.trabajo,
+        ms: x.msHora,
+        horas: Math.min(8, x.horasTocadas),
+        nota: `${x.trabajo.nombre}${x.de > 1 ? ` · jornada ${x.jornada} de ${x.de}` : ''} · de ${horaReloj(x.inicio)} a ${horaReloj(x.fin)}`,
+      })),
+  );
+}

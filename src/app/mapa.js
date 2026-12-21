@@ -1,9 +1,10 @@
 // Un mapa mínimo de OpenStreetMap para elegir el punto de vuelo: se arrastra
-// con el dedo, se acerca con + y −, y tocar pone la marca. Sin librerías (la
+// con el dedo o el ratón; se acerca con + y −, la rueda, doble clic, dos dedos
+// o el teclado; y tocar pone la marca. Sin librerías (la
 // app no tiene dependencias) y sin estilos en línea en el HTML: las
 // posiciones van por CSSOM (el.style), que la CSP sí deja.
 
-import { TAM, ZOOM_MAX, ZOOM_MIN, aTesela, cajaVisible, puntoEnPixel, rutaAnillos, teselasVisibles } from '../motor/mapa.js';
+import { TAM, ZOOM_MAX, ZOOM_MIN, aTesela, centroTrasZoom, pasosRueda, cajaVisible, puntoEnPixel, rutaAnillos, teselasVisibles } from '../motor/mapa.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -194,26 +195,59 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
     }, 350);
   }
 
-  function acercar(d) {
+  // Acerca d pasos dejando quieto el punto a (dx, dy) píxeles del centro.
+  function acercar(d, dx = 0, dy = 0) {
     const nz = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom + d));
     if (nz === zoom) return;
-    const f = 2 ** (nz - zoom);
-    c = { x: c.x * f, y: c.y * f };
+    c = centroTrasZoom(c, zoom, nz, dx, dy);
     zoom = nz;
     for (const img of imgs.values()) img.remove();
     imgs.clear();
     pintar();
     avisarVista();
   }
+  const desdeCentro = (x, y) => {
+    const r = caja.getBoundingClientRect();
+    return [x - r.left - r.width / 2, y - r.top - r.height / 2];
+  };
 
-  // Arrastrar mueve; un toque sin moverse (menos de 6 px) pone la marca.
+  // Arrastrar mueve; un toque sin moverse (menos de 6 px) pone la marca; dos
+  // dedos acercan o alejan un paso cada vez que la distancia entre ellos se
+  // multiplica o divide por 1,6 (un paso de zoom es ×2; con 1,6 responde antes
+  // y no hace falta abrir la mano entera).
+  const dedos = new Map();
   let inicio = null;
+  let pellizco = null;
+  const repintar = () => {
+    if (!fotograma) fotograma = requestAnimationFrame(() => ((fotograma = 0), pintar()));
+  };
+  const entreDedos = () => {
+    const [a, b] = [...dedos.values()];
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
   caja.addEventListener('pointerdown', (e) => {
     if (e.target.closest('button, a')) return;
     caja.setPointerCapture(e.pointerId);
-    inicio = { x: e.clientX, y: e.clientY, c: { ...c }, movido: false };
+    dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (dedos.size === 2) {
+      // El segundo dedo convierte el gesto en pellizco: ya no es un toque.
+      inicio = null;
+      pellizco = { ...entreDedos(), c: { ...c } };
+    } else if (dedos.size === 1) inicio = { x: e.clientX, y: e.clientY, c: { ...c }, movido: false };
   });
   caja.addEventListener('pointermove', (e) => {
+    if (!dedos.has(e.pointerId)) return;
+    dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pellizco && dedos.size === 2) {
+      const ahora = entreDedos();
+      c = { x: pellizco.c.x - (ahora.x - pellizco.x) / TAM, y: pellizco.c.y - (ahora.y - pellizco.y) / TAM };
+      const r = ahora.d / pellizco.d;
+      if (r > 1.6 || r < 1 / 1.6) {
+        acercar(r > 1 ? 1 : -1, ...desdeCentro(ahora.x, ahora.y));
+        pellizco = { ...ahora, c: { ...c } };
+      } else repintar();
+      return;
+    }
     if (!inicio) return;
     const dx = e.clientX - inicio.x;
     const dy = e.clientY - inicio.y;
@@ -222,26 +256,75 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
     c = { x: inicio.c.x - dx / TAM, y: inicio.c.y - dy / TAM };
     // Una vez por fotograma como mucho: pointermove llega más a menudo, y
     // con muchas zonas rehacer todas las rutas en cada evento se arrastra.
-    if (!fotograma) fotograma = requestAnimationFrame(() => ((fotograma = 0), pintar()));
+    repintar();
   });
-  caja.addEventListener('pointerup', (e) => {
+  const soltar = (e, cancelado) => {
+    if (!dedos.delete(e.pointerId)) return;
+    if (pellizco) {
+      // Al levantar un dedo del pellizco no se marca nada ni se sigue arrastrando.
+      if (dedos.size === 0) (pellizco = null), avisarVista();
+      return;
+    }
     if (!inicio) return;
-    const tocado = !inicio.movido;
+    const tocado = !inicio.movido && !cancelado;
+    const movido = inicio.movido;
     inicio = null;
     if (fotograma) (cancelAnimationFrame(fotograma), (fotograma = 0), pintar());
-    if (!tocado) return avisarVista();
+    if (!tocado) return movido && avisarVista();
     const r = caja.getBoundingClientRect();
     marcado = puntoEnPixel(c.x, c.y, zoom, r.width, r.height, e.clientX - r.left, e.clientY - r.top);
     pintar();
     alMarcar(marcado);
-  });
-  caja.addEventListener('pointercancel', () => {
-    if (inicio?.movido) avisarVista();
-    inicio = null;
-  });
+  };
+  caja.addEventListener('pointerup', (e) => soltar(e, false));
+  caja.addEventListener('pointercancel', (e) => soltar(e, true));
   caja.addEventListener('click', (e) => {
     const b = e.target.closest('[data-zoom]');
     if (b) acercar(Number(b.dataset.zoom));
+  });
+  // La rueda acerca hacia el puntero. Sobre el mapa no desplaza la página ni
+  // el diálogo: es lo que se espera de un mapa. Ctrl+rueda (y pellizcar en
+  // el panel táctil, que llega igual) también.
+  let rueda = 0;
+  caja.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      // deltaMode 1 son líneas (Firefox con algunos ratones): ~33 px cada una.
+      rueda += e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? 4 : 1);
+      const { pasos, resto } = pasosRueda(rueda);
+      rueda = resto;
+      if (pasos) acercar(pasos, ...desdeCentro(e.clientX, e.clientY));
+    },
+    { passive: false },
+  );
+  // Doble clic acerca hacia ese punto (con Mayúsculas, aleja). El primer clic
+  // ya habrá puesto la marca ahí, que es donde se miraba.
+  caja.addEventListener('dblclick', (e) => {
+    if (e.target.closest('button, a')) return;
+    e.preventDefault();
+    acercar(e.shiftKey ? -1 : 1, ...desdeCentro(e.clientX, e.clientY));
+  });
+  // Con el foco en el mapa: flechas para moverse (un tercio de tesela) y
+  // + / − para acercar, como en los mapas de siempre.
+  caja.tabIndex = 0;
+  caja.setAttribute('role', 'application');
+  caja.setAttribute('aria-roledescription', 'mapa');
+  caja.setAttribute('aria-label', 'Mapa. Flechas para moverlo, + y − para acercar o alejar.');
+  caja.dataset.mapa = '';
+  caja.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.altKey || e.metaKey || e.target !== caja) return;
+    const paso = 1 / 3;
+    const mover = { ArrowLeft: [-paso, 0], ArrowRight: [paso, 0], ArrowUp: [0, -paso], ArrowDown: [0, paso] }[e.key];
+    if (mover) {
+      c = { x: c.x + mover[0], y: c.y + mover[1] };
+      pintar();
+      avisarVista();
+    } else if (e.key === '+' || e.key === '=') acercar(1);
+    else if (e.key === '-' || e.key === '_') acercar(-1);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
   });
   pintar();
   avisarVista();

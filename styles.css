@@ -148,7 +148,7 @@ select, input[type="number"], input[type="search"] {
 
 /* Fechas y horas, iguales que el resto (sin quitarles su aspecto: el
    selector del calendario o del reloj es el del móvil). */
-input[type="date"], input[type="time"] {
+input[type="date"], input[type="time"], #of-nombre {
   width: 100%;
   min-height: 44px;
   padding: 0.55rem 0.75rem;
@@ -956,6 +956,12 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 .nota-vuelo textarea { width: 100%; color: var(--texto); background: var(--tarjeta-2); border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.6rem; }
 
 /* ── Trabajos ────────────────────────────────────────────────────── */
+.of-mapa { height: 240px; }
+
+.of-dias { border: 0; margin: 0.6rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
+
+.of-dias legend { font-weight: 650; margin-bottom: 0.3rem; }
+
 .form-agenda { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
 
 .form-agenda fieldset { border: 0; margin: 0; padding: 0; }

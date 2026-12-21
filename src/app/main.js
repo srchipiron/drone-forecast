@@ -1630,11 +1630,12 @@ const POR_QUE_FUERA = {
   'fuera-de-fechas': () => 'su permiso no cae en las fechas de la agenda',
   'sin-dias': () => 'su permiso ya terminó o no le quedan días',
   'sin-datos': () => 'aún no ha llegado su previsión',
+  'sin-laborables': () => 'sus fechas caen en días que no trabajáis (cámbialo en Ajustes → Oficina)',
 };
 
 function opcionesBase(a) {
   const ops = [];
-  if (a.base) ops.push({ v: 'guardada', texto: a.base.nombre || 'La base guardada', lugar: a.base });
+  if (a.base) ops.push({ v: 'guardada', texto: `Donde está ahora (${a.base.nombre || 'Oficina'})`, lugar: a.base });
   if (estado.lugar && !mismoSitio(estado.lugar, a.base)) ops.push({ v: 'lugar', texto: `${estado.lugar.nombre || 'El lugar de la previsión'} (el de la previsión)`, lugar: estado.lugar });
   estado.favoritos.forEach((f, i) => {
     if (!ops.some((o) => mismoSitio(o.lugar, f))) ops.push({ v: `fav:${i}`, texto: f.nombre, lugar: f });
@@ -1762,31 +1763,78 @@ async function agendaAlCalendario() {
 // ---------- Oficina (Ajustes): de dónde y a qué hora se sale ----------
 
 const horaATexto = (h) => horaReloj(h);
+const NOMBRE_DIA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+// «de lunes a viernes», «de lunes a sábado» o la lista de días sueltos.
+function textoLaborables(ds) {
+  const orden = [1, 2, 3, 4, 5, 6, 0].filter((d) => ds.includes(d));
+  if (!orden.length) return 'ningún día';
+  const pos = orden.map((d) => (d + 6) % 7);
+  const seguidos = pos.every((p, i) => !i || p === pos[i - 1] + 1);
+  if (orden.length === 7) return 'todos los días';
+  if (seguidos && orden.length > 2) return `de ${NOMBRE_DIA[orden[0]]} a ${NOMBRE_DIA[orden.at(-1)]}`;
+  return listaY(orden.map((d) => NOMBRE_DIA[d]));
+}
 function textoOficina(a) {
-  const jornada = `jornadas de hasta ${String(a.jornadaMax).replace('.', ',')} h`;
+  const jornada = `${textoLaborables(a.laborables)}, jornadas de hasta ${String(a.jornadaMax).replace('.', ',')} h`;
   return a.base ? `Saliendo de ${a.base.nombre || 'la oficina'} a las ${horaATexto(a.salidaOficina)} · ${jornada}` : `Sin oficina: cada día empieza en el primer trabajo · ${jornada}`;
 }
 
+// El nombre que se pone a la oficina al elegir un sitio: el suyo, salvo
+// los que no dicen nada («Punto del mapa», «Mi ubicación»).
+const NOMBRES_SIN_SITIO = new Set(['', 'Punto del mapa', 'Mi ubicación', 'Ubicación actual']);
+const nombreOficina = (n) => (NOMBRES_SIN_SITIO.has(String(n ?? '').trim()) ? 'Oficina' : String(n).trim().slice(0, 60));
+
+let mapaOficina = null;
 function pintarOficina() {
   const a = agendaGuardada();
   const ops = opcionesBase(a);
   $('#of-lugar').innerHTML = ops.map((o) => `<option value="${esc(o.v)}">${esc(o.texto)}</option>`).join('');
   $('#of-lugar').value = a.base ? 'guardada' : 'ninguna';
+  if (document.activeElement !== $('#of-nombre')) $('#of-nombre').value = a.base?.nombre ?? '';
+  $('#of-nombre').disabled = !a.base;
   $('#of-salida').value = horaATexto(a.salidaOficina);
   $('#of-jornada').value = String(a.jornadaMax);
+  for (const c of document.querySelectorAll('#of-dias input')) c.checked = a.laborables.includes(Number(c.value));
   $('#oficina-actual').textContent = `${textoOficina(a)}.`;
+  // El mapa, con la oficina marcada (o en el lugar de la previsión, para
+  // ponerla tocando). Solo con la vista a la vista: oculto no tiene tamaño.
+  if (estado.vista !== 'ajustes' || $('#oficina').hidden) return;
+  const centro = a.base ?? estado.lugar;
+  if (!centro) return;
+  if (!mapaOficina) {
+    mapaOficina = crearMapa($('#of-mapa'), {
+      lat: centro.lat,
+      lon: centro.lon,
+      z: 14,
+      alMarcar: (p) => {
+        mapaOficina.quitarMarca();
+        const antes = agendaGuardada();
+        almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base: { nombre: antes.base?.nombre || 'Oficina', lat: p.lat, lon: p.lon } }));
+        pintarOficina();
+        $('#oficina-actual').textContent = `Oficina puesta en el mapa (${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}). ${textoOficina(agendaGuardada())}.`;
+      },
+    });
+  } else if (a.base) mapaOficina.centrar(a.base.lat, a.base.lon);
+  mapaOficina.ponerRuta(a.base ? [{ lat: a.base.lat, lon: a.base.lon }] : [], false);
 }
 
 // Cada cambio se guarda al momento (como el resto de Ajustes); lo que no
 // vale vuelve a lo que había.
-function guardarOficina() {
+function guardarOficina(e) {
   const antes = agendaGuardada();
-  const op = opcionesBase(antes).find((o) => o.v === $('#of-lugar').value);
-  const base = op ? (op.lugar ? { nombre: op.lugar.nombre ?? '', lat: op.lugar.lat, lon: op.lugar.lon } : null) : antes.base;
+  let base = antes.base;
+  if (e?.target === $('#of-lugar')) {
+    const op = opcionesBase(antes).find((o) => o.v === $('#of-lugar').value);
+    if (op && op.v !== 'guardada') base = op.lugar ? { nombre: nombreOficina(op.lugar.nombre), lat: op.lugar.lat, lon: op.lugar.lon } : null;
+  }
+  if (e?.target === $('#of-nombre') && base) base = { ...base, nombre: $('#of-nombre').value.trim().slice(0, 60) || 'Oficina' };
   const [h, m] = ($('#of-salida').value || '').split(':').map(Number);
   const salidaOficina = Number.isFinite(h) && Number.isFinite(m) ? h + m / 60 : antes.salidaOficina;
   const jornadaMax = Number($('#of-jornada').value);
-  almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base, salidaOficina, jornadaMax: Number.isFinite(jornadaMax) ? jornadaMax : antes.jornadaMax }));
+  // Sin ningún día marcado no se podría organizar nada: se queda lo de antes.
+  const marcados = [...document.querySelectorAll('#of-dias input:checked')].map((c) => Number(c.value));
+  const laborables = marcados.length ? marcados : antes.laborables;
+  almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base, salidaOficina, laborables, jornadaMax: Number.isFinite(jornadaMax) ? jornadaMax : antes.jornadaMax }));
   pintarOficina();
 }
 
@@ -2995,7 +3043,7 @@ function enlazar() {
   $('#form-plan').addEventListener('submit', guardarPlan);
   $('#form-trabajo').addEventListener('submit', guardarTrabajo);
   $('#form-agenda').addEventListener('submit', guardarAgenda);
-  for (const id of ['#of-lugar', '#of-salida', '#of-jornada']) $(id).addEventListener('change', guardarOficina);
+  for (const id of ['#of-lugar', '#of-nombre', '#of-salida', '#of-jornada', '#of-dias']) $(id).addEventListener('change', guardarOficina);
   $('#form-agenda').addEventListener('input', () => ($('#ag-error').textContent = ''));
   $('#fichero-copia').addEventListener('change', (e) => importarCopia(e.target.files?.[0]));
   $('#trab-jornadas').addEventListener('change', pintarFraccionable);

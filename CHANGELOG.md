@@ -35,6 +35,36 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.54.0 · 21-12-2026
+
+La previsión del viento, con los mejores modelos que hay:
+
+- **Probabilidad de viento fuerte con cuatro sistemas de escenarios**, cada
+  uno con el mismo peso:
+  - **ICON-EU** (servicio meteorológico alemán): 40 escenarios, cada hora,
+    el más fino para la península.
+  - **ECMWF ENS** (Centro Europeo): 51 escenarios, la referencia mundial.
+  - **Google DeepMind WeatherNext 2**: 64 escenarios del modelo de IA.
+  - **Google DeepMind WeatherNext 3** (agosto de 2026, ~5 km cada hora):
+    Open-Meteo no da sus escenarios uno a uno, sino el reparto de
+    probabilidades (percentiles); con él se rehacen escenarios
+    equivalentes.
+  El detalle dice qué opina cada uno («ICON 20 % · ECMWF 35 % · …»): si
+  discrepan, se ve. Los que dan un dato cada 3 o 6 horas se completan hora
+  a hora.
+- **WeatherNext 3 también entra en el acuerdo entre modelos**: ya son
+  seis (ECMWF, GFS, ICON, Météo-France, UKMO y WeatherNext 3). Con más
+  modelos, la diferencia entre el más alto y el más bajo crece sola: el
+  umbral de «discrepan» se ajusta a cuántos haya, para no dar falsas
+  alarmas.
+- **Si un modelo falla, se sigue con los demás.** Cada sistema de
+  escenarios va en su propia petición, y si Open-Meteo rechaza un modelo
+  del acuerdo, se vuelve a pedir con los de siempre en vez de quedarse sin
+  nada.
+- Los modelos que no dan rachas usan la racha de la previsión principal,
+  para no salir más tranquilos de lo que son.
+- En moto, nada de esto: no se gastan datos.
+
 ## 0.53.0 · 21-12-2026
 
 Mejor previsión del viento:

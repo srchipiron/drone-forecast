@@ -17,7 +17,8 @@ globalThis.fetch = async (url) => {
   return { ok: estado === 200, status: estado, json: async () => cuerpo };
 };
 
-const { cargarFormasEnaire, cargarSatelites } = await import('../src/app/datos.js');
+const { cargarFormasEnaire, cargarPrevision, cargarSatelites, leerDescarga } = await import('../src/app/datos.js');
+const { respuestaConjunto, respuestaOpenMeteo, respuestaWN3 } = await import('./fixtures/sinteticos.mjs');
 const sat = (epoca, nombre = 'GPS-1') => ({ nombre, constelacion: 'GPS', epoca, n: 2.0056, e: 0.01, i: 55, raan: 1, argp: 2, M: 3 });
 const omm = { OBJECT_NAME: 'GPS NUEVO', EPOCH: new Date().toISOString().replace('Z', ''), MEAN_MOTION: 2.0056, ECCENTRICITY: 0.01, INCLINATION: 55, RA_OF_ASC_NODE: 1, ARG_OF_PERICENTER: 2, MEAN_ANOMALY: 3 };
 
@@ -83,4 +84,53 @@ test('formas de ENAIRE: se pueden cancelar (el mapa cancela lo que ya no se mira
   } finally {
     globalThis.fetch = fetchAntes;
   }
+});
+
+test('previsión del dron: si Open-Meteo rechaza un modelo, el acuerdo se pide con los de siempre; un conjunto que falla no tumba los demás', async () => {
+  pedidas.length = 0;
+  const consenso = { hourly: { time: [1, 2], wind_speed_10m_gfs_seamless: [3, 4], wind_speed_10m_icon_seamless: [3, 5] } };
+  respuestas = {
+    'models=google_weathernext2_ensemble': [500, {}],
+    'models=ecmwf_ifs025&': [200, respuestaConjunto({ miembros: 51 })],
+    'models=icon_seamless&': [200, respuestaConjunto({ miembros: 40 })],
+    ukmo_seamless: [400, { error: true, reason: 'Invalid model' }],
+    'meteofrance_seamless&': [200, consenso],
+    '/v1/elevation': [200, { elevation: Array(17).fill(600) }],
+    '/v1/forecast?': [200, respuestaOpenMeteo()],
+  };
+  const crudo = await cargarPrevision(40, -3);
+  assert.deepEqual(crudo.consenso, consenso, 'segunda petición, sin el modelo rechazado');
+  assert.equal(pedidas.filter((u) => u.includes('models=ecmwf_ifs025,gfs')).length, 2);
+  assert.deepEqual(Object.keys(crudo.conjunto).sort(), ['ecmwf_ifs025', 'icon_seamless']);
+  const d = leerDescarga(crudo);
+  assert.equal(d.conjunto.values().next().value.length, 2, 'dos modelos por hora');
+  assert.equal(d.consenso.size, 2);
+  // En moto, nada de esto.
+  pedidas.length = 0;
+  await cargarPrevision(40, -3, { conConsenso: false });
+  assert.deepEqual(pedidas.map((u) => new URL(u).pathname), ['/v1/forecast']);
+});
+
+test('WeatherNext 3: se prueba cada sitio posible de su API hasta que uno responde, y se recuerda', async () => {
+  pedidas.length = 0;
+  const wn3 = respuestaWN3();
+  const consenso = { hourly: { time: wn3.hourly.time, wind_speed_10m_gfs_seamless: wn3.hourly.time.map(() => 5), wind_speed_10m_icon_seamless: wn3.hourly.time.map(() => 4) } };
+  respuestas = {
+    '/v1/ensemble_mean?': [200, wn3],
+    // El primer sitio responde, pero sin los datos de WeatherNext 3: cuenta como fallo.
+    weathernext3: [200, { hourly: { time: [] } }],
+    'ensemble-api': [500, {}],
+    'models=ecmwf_ifs025,gfs': [200, consenso],
+    '/v1/elevation': [200, { elevation: Array(17).fill(600) }],
+    '/v1/forecast?': [200, respuestaOpenMeteo()],
+  };
+  const crudo = await cargarPrevision(40, -3);
+  assert.deepEqual(Object.keys(crudo.conjunto), ['google_weathernext3_ensemble_mean']);
+  const d = leerDescarga(crudo);
+  const hora = d.consenso.get(wn3.hourly.time[5] * 1000);
+  assert.deepEqual(hora.valores, { gfs_seamless: 5, icon_seamless: 4, google_weathernext3_ensemble_mean: 3 }, 'su media, al acuerdo entre modelos');
+  assert.equal(hora.dispersion, 2);
+  pedidas.length = 0;
+  await cargarPrevision(40, -3);
+  assert.equal(pedidas.filter((u) => u.includes('weathernext3')).length, 1, 'a la segunda va directo al sitio bueno');
 });

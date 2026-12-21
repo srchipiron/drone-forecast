@@ -44,7 +44,31 @@ export const NOMBRES_MODELO = {
   icon_seamless: 'ICON',
   meteofrance_seamless: 'Météo-France',
   ukmo_seamless: 'UKMO',
+  google_weathernext3_ensemble_mean: 'WeatherNext 3',
 };
+
+/**
+ * Un modelo más en el acuerdo (WeatherNext 3 llega por otra API): su viento
+ * a 10 m en cada hora, y la dispersión se rehace con él.
+ * @param {Map} consenso  leerConsenso()
+ * @param {string} modelo
+ * @param {Map<number, number>} serie  ms → viento a 10 m
+ */
+export function sumarAlConsenso(consenso, modelo, serie) {
+  const salida = new Map(consenso);
+  for (const [ms, v] of serie ?? []) {
+    const antes = salida.get(ms);
+    const valores = { ...(antes?.valores ?? {}), [modelo]: v };
+    const vals = Object.values(valores);
+    salida.set(ms, {
+      ...(antes ?? { rachas: {} }),
+      valores,
+      modelos: vals.length,
+      dispersion: vals.length >= 2 ? Math.max(...vals) - Math.min(...vals) : null,
+    });
+  }
+  return salida;
+}
 
 const BASE = 'https://api.open-meteo.com/v1/forecast';
 const COMUNES = 'wind_speed_unit=ms&timezone=auto&timeformat=unixtime&forecast_days=7';
@@ -62,8 +86,12 @@ export function urlPrevisionVarios(puntos) {
   return `${BASE}?latitude=${puntos.map((p) => coord(p.lat)).join(',')}&longitude=${puntos.map((p) => coord(p.lon)).join(',')}&hourly=${VARIABLES.join(',')}&${COMUNES}`;
 }
 
-export function urlConsenso(lat, lon) {
-  return `${BASE}?latitude=${coord(lat)}&longitude=${coord(lon)}&hourly=wind_speed_10m,wind_gusts_10m&models=${MODELOS_CONSENSO.join(',')}&${COMUNES}`;
+// Los que llevan años en Open-Meteo: si la petición con todos se rechaza
+// (un modelo retirado o renombrado), se repite solo con estos.
+export const MODELOS_SEGUROS = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless', 'meteofrance_seamless'];
+
+export function urlConsenso(lat, lon, modelos = MODELOS_CONSENSO) {
+  return `${BASE}?latitude=${coord(lat)}&longitude=${coord(lon)}&hourly=wind_speed_10m,wind_gusts_10m&models=${modelos.join(',')}&${COMUNES}`;
 }
 
 export function urlBusqueda(texto) {

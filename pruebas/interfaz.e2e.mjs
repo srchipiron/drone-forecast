@@ -128,7 +128,9 @@ try {
   // Los 40 escenarios de ICON: el mismo viento que la principal, salvo uno de
   // cada cuatro, a 30 m/s a partir de mañana (25 % de pasar el límite).
   const mananaMs = Date.now() + 30 * 3600000;
+  const modelosConjunto = new Set();
   await page.route('https://ensemble-api.open-meteo.com/**', (r) => {
+    modelosConjunto.add(new URL(r.request().url()).searchParams.get('models'));
     const m = meteo();
     const hourly = { time: m.hourly.time };
     for (let i = 0; i < 40; i++) {
@@ -191,7 +193,8 @@ try {
   const sats = await page.textContent('#ahora [data-factor="satelites"] .c-valor');
   assert.match(sats, /^\d+$/, `satélites: ${sats}`);
   assert.equal(await page.textContent('#ahora [data-factor="kp"] .c-valor'), '2.0');
-  assert.equal(await page.textContent('#ahora [data-factor="escenarios"] .c-valor'), '0 %', 'los escenarios de ICON, a la altura de vuelo');
+  assert.equal(await page.textContent('#ahora [data-factor="escenarios"] .c-valor'), '0 %', 'los escenarios, a la altura de vuelo');
+  assert.deepEqual([...modelosConjunto].sort(), ['ecmwf_ifs025', 'google_weathernext2_ensemble', 'google_weathernext3_ensemble_mean', 'icon_seamless'], 'cada conjunto en su petición');
   assert.ok(await page.locator('#ahora .cartel').isVisible(), 'cartel del veredicto');
   // Accesibilidad (lo que encontró axe-core): un h1 para orientarse, la barra
   // de pestañas como zona de navegación y el aria-checked solo en los botones del modo.

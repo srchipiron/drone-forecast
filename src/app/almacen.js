@@ -59,6 +59,9 @@ export const almacen = {
   planes: () => leer('planes', []),
   guardarPlanes: (l) => escribir('planes', l),
   trabajos: () => leer('trabajos', []),
+  // La agenda del equipo: fechas de los permisos, base y jornada máxima.
+  agenda: () => leer('agenda', null),
+  guardarAgenda: (a) => escribir('agenda', a),
   // Rutas en moto (modo moto).
   rutas: () => leer('rutas', []),
   guardarRutas: (l) => escribir('rutas', l),

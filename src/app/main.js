@@ -15,6 +15,7 @@ import { leerNovedades, novedadesDesde } from '../motor/novedades.js';
 import { crearCopia, favoritosValidos, leerCopia, lugarValido } from '../motor/copia.js';
 import { MARGEN_DIARIO, MAXIMO_PLANES, NOMBRE_ESTADO, anadirPlan, crearPlan, cuandoPlan, empeora, fasePlan, fijarAjustesPlanes, huecosPlan, icsPlan, planesValidos, puntosPlan, valorarPlan } from '../motor/planificado.js';
 import { construirPrevision, normalizarAjustes, resumenDias } from '../motor/prevision.js';
+import { ajustesAgenda, horaReloj, organizarAgenda, planesDeAgenda } from '../motor/agenda.js';
 import { MAXIMO_TRABAJOS, TIPOS_TRABAJO, combinarPrevisiones, crearTrabajo, organizarTodos, planesDeTrabajo, trabajosValidos } from '../motor/trabajos.js';
 import { MAX_PUNTOS, centroDe, leerTraza, limpiarPuntos, longitudKm, puntosTiempo, zoomParaVer } from '../motor/traza.js';
 import { leerFicheroTraza } from './ficheros.js';
@@ -134,6 +135,8 @@ const estado = {
   trabajoEditando: null,
   // El día de un trabajo cuya previsión está abierta: { id, clave }.
   trabajoDia: null,
+  // Con la agenda ya organizada, el formulario de fechas y base se abre con «Cambiar».
+  agendaEditando: false,
   resultadosTrabajo: [],
   // Los puntos que se van marcando en el mapa del formulario (varios puntos o traza).
   dibujo: [],
@@ -1602,6 +1605,155 @@ function pintarTrabajos() {
     })
     .join('');
   if (!lista.length) $('#lista-trabajos').innerHTML = '<li class="nota sin-trabajos">Aún no tienes trabajos.</li>';
+  pintarAgenda(lista, pps);
+}
+
+// ---------- Agenda: todos los trabajos, día a día ----------
+
+const agendaGuardada = () => ajustesAgenda(almacen.agenda());
+const agendaLista = (a) => Boolean(a.desde && a.hasta);
+// La agenda con la previsión que haya de cada trabajo (sin previsión aún,
+// el trabajo sale como «mirando la previsión»).
+function calcularAgenda(lista, pps, ajustes) {
+  const conP = lista.map((t) => {
+    const pp = pps.get(t.id);
+    return { trabajo: t, p: pp && pp !== 'error' ? pp : null };
+  });
+  return organizarAgenda(conP, ajustes);
+}
+const duracion = (h) => {
+  const m = Math.round(h * 60 / 5) * 5;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}`;
+};
+const POR_QUE_FUERA = {
+  lejos: (a) => `está demasiado lejos para ir, trabajar y volver en ${String(a.jornadaMax).replace('.', ',')} h`,
+  tiempo: () => 'no hay tiempo volable que quepa en sus fechas',
+  'fuera-de-fechas': () => 'su permiso no cae en las fechas de la agenda',
+  'sin-dias': () => 'su permiso ya terminó o no le quedan días',
+  'sin-datos': () => 'aún no ha llegado su previsión',
+};
+
+function opcionesBase(a) {
+  const ops = [];
+  if (a.base) ops.push({ v: 'guardada', texto: a.base.nombre || 'La base guardada', lugar: a.base });
+  if (estado.lugar && !mismoSitio(estado.lugar, a.base)) ops.push({ v: 'lugar', texto: `${estado.lugar.nombre || 'El lugar de la previsión'} (el de la previsión)`, lugar: estado.lugar });
+  estado.favoritos.forEach((f, i) => {
+    if (!ops.some((o) => mismoSitio(o.lugar, f))) ops.push({ v: `fav:${i}`, texto: f.nombre, lugar: f });
+  });
+  ops.push({ v: 'ninguna', texto: 'Sin base: cada día empiezo en el primer trabajo', lugar: null });
+  return ops;
+}
+
+function pintarAgenda(lista, pps) {
+  const a = agendaGuardada();
+  const lista0 = !lista.length;
+  const editar = estado.agendaEditando || !agendaLista(a);
+  const form = $('#form-agenda');
+  const habia = !form.hidden;
+  form.hidden = lista0 || !editar;
+  if (!form.hidden && !habia) {
+    // Al abrir el formulario: lo guardado o, si no hay, las fechas que
+    // abarcan los permisos de los trabajos.
+    const hoy = hoyLocal();
+    const desdes = lista.map((t) => (t.desde > hoy ? t.desde : hoy)).sort();
+    $('#ag-desde').value = a.desde ?? desdes[0] ?? hoy;
+    $('#ag-hasta').value = a.hasta ?? lista.map((t) => t.hasta).sort().at(-1) ?? hoy;
+    const ops = opcionesBase(a);
+    $('#ag-base').innerHTML = ops.map((o) => `<option value="${esc(o.v)}">${esc(o.texto)}</option>`).join('');
+    $('#ag-base').value = a.base ? 'guardada' : ops[0].v;
+    $('#ag-jornada').value = String(a.jornadaMax);
+    $('#ag-error').textContent = '';
+  }
+  if (lista0) {
+    $('#agenda-resumen').innerHTML = '<p class="nota">Añade tus trabajos (abajo) y aquí te los organizo por días.</p>';
+    $('#agenda-plan').innerHTML = '';
+    return;
+  }
+  if (!agendaLista(a)) {
+    $('#agenda-resumen').innerHTML = '';
+    $('#agenda-plan').innerHTML = '';
+    return;
+  }
+  const base = a.base ? `sales de ${esc(a.base.nombre || 'tu base')}` : 'sin base fija';
+  $('#agenda-resumen').innerHTML = `<p class="ag-resumen"><span>Del <b>${esc(fechaLarga(a.desde))}</b> al <b>${esc(fechaLarga(a.hasta))}</b> · ${base} · jornadas de hasta ${esc(String(a.jornadaMax).replace('.', ','))} h</span>${editar ? '' : '<button type="button" class="enlace" data-accion="agenda-cambiar">Cambiar</button>'}</p>`;
+  const ag = calcularAgenda(lista, pps, a);
+  const esperando = ag.sinSitio.some((x) => x.porQue === 'sin-datos');
+  const dias = ag.dias
+    .map((d) => {
+      const ambar = d.paradas.some((x) => x.estado === 'precaucion');
+      const paradas = d.paradas
+        .map((x, i) => {
+          const est = x.estado === 'ok' ? 'Buen tiempo' : x.estado === 'precaucion' ? `Con precaución${x.motivos.length ? ` (${x.motivos.join(', ').toLowerCase()})` : ''}` : 'Aún sin previsión';
+          const coche = x.viaje ? `${duracion(x.viaje)} de coche ${i ? 'desde el anterior' : 'desde la base'}` : i ? 'al lado del anterior' : '';
+          return `<li class="ag-parada e-${esc(x.estado)}"><span class="ag-hora">${esc(horaReloj(x.inicio))}–${esc(horaReloj(x.fin))}</span> <strong>${esc(x.trabajo.nombre)}</strong>${x.trabajo.lugar.nombre ? ` <span class="nota">· ${esc(x.trabajo.lugar.nombre)}</span>` : ''}${x.de > 1 ? ` <span class="nota">jornada ${esc(x.jornada)} de ${esc(x.de)}</span>` : ''}<br><span class="ag-estado">${esc(est)}</span>${coche ? ` <span class="nota">· ${esc(coche)}</span>` : ''}</li>`;
+        })
+        .join('');
+      const vuelta = a.base ? `vuelves sobre las ${horaReloj(d.vuelta)}` : `acabas sobre las ${horaReloj(d.vuelta)}`;
+      const coche = d.conduccion ? ` · ${duracion(d.conduccion)} de coche (${Math.round(d.km)} km)` : '';
+      return `<li class="ag-dia${d.provisional ? ' provisional' : ''}${ambar ? ' con-precaucion' : ''}">
+          <div><b>${esc(fechaLarga(d.clave))}</b>${d.provisional ? ' <span class="nota">· provisional: aún sin previsión</span>' : ''}</div>
+          <div class="nota">${a.base ? `Sales a las ${esc(horaReloj(d.salida))}, ` : `Empiezas a montar a las ${esc(horaReloj(d.paradas[0].inicio - 0.5))}, `}${esc(vuelta)}${esc(coche)}</div>
+          <ol class="ag-paradas">${paradas}</ol>
+        </li>`;
+    })
+    .join('');
+  const fuera = ag.sinSitio
+    .map((x) => `${esc(x.trabajo.nombre)}${x.jornadas > 1 ? ` (${esc(x.jornadas)} jornadas)` : ''}: ${esc(POR_QUE_FUERA[x.porQue](a))}`)
+    .join('; ');
+  const apuntables = planesDeAgenda(ag).length;
+  $('#agenda-plan').innerHTML = `${dias ? `<ol class="ag-dias" aria-label="La agenda, día a día">${dias}</ol>` : `<p class="nota">${esperando ? 'Mirando la previsión…' : 'Ningún trabajo cabe en estas fechas.'}</p>`}
+    ${fuera ? `<p class="${ag.sinSitio.every((x) => x.porQue === 'sin-datos') ? 'nota' : 'ag-fuera'}">Sin sitio en la agenda: ${fuera}.</p>` : ''}
+    ${dias ? `<p class="nota">${ag.dias.length === 1 ? '1 día' : `${ag.dias.length} días`} de trabajo${ag.conduccion ? `, ${duracion(ag.conduccion)} de coche en total` : ''}. Se vuelve a organizar con cada previsión nueva.</p>` : ''}
+    ${apuntables ? `<div class="acciones-plan"><button type="button" class="enlace" data-accion="agenda-apuntar">Apuntar ${apuntables === 1 ? 'el vuelo' : `los ${apuntables} vuelos`} en vuelos planificados</button></div>` : ''}`;
+}
+
+function guardarAgenda(e) {
+  e.preventDefault();
+  const desde = $('#ag-desde').value;
+  const hasta = $('#ag-hasta').value;
+  if (!desde || !hasta) return void ($('#ag-error').textContent = 'Pon las dos fechas de los permisos.');
+  if (hasta < desde) return void ($('#ag-error').textContent = 'La fecha final va antes que la inicial: revísalas.');
+  if (hasta < hoyLocal()) return void ($('#ag-error').textContent = 'Esas fechas ya han pasado.');
+  const jornada = Number($('#ag-jornada').value);
+  if (!(jornada >= 4 && jornada <= 14)) return void ($('#ag-error').textContent = 'La jornada, de 4 a 14 horas.');
+  const op = opcionesBase(agendaGuardada()).find((o) => o.v === $('#ag-base').value);
+  const base = op?.lugar ? { nombre: op.lugar.nombre ?? '', lat: op.lugar.lat, lon: op.lugar.lon } : null;
+  almacen.guardarAgenda({ base, desde, hasta, jornadaMax: jornada });
+  estado.agendaEditando = false;
+  pintarTrabajos();
+  $('#agenda-plan .ag-dias, #agenda-plan p')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// Toda la agenda a «Vuelos planificados»: los vuelos que había apuntados
+// desde cada trabajo se cambian por los de la agenda.
+function apuntarAgenda() {
+  const lista = trabajosGuardados();
+  const { pps } = organizarTrabajos(lista);
+  const ag = calcularAgenda(lista, pps, agendaGuardada());
+  const vuelos = planesDeAgenda(ag);
+  const ids = new Set(vuelos.map((v) => v.trabajo.id));
+  const quitar = new Set(lista.filter((t) => ids.has(t.id)).flatMap((t) => t.planes));
+  let planes = planesGuardados().filter((x) => !quitar.has(x.id));
+  if (planes.length + vuelos.length > MAXIMO_PLANES) {
+    $('#anuncio-agenda').textContent = `No caben: el máximo son ${MAXIMO_PLANES} vuelos planificados. Borra alguno.`;
+    return;
+  }
+  const nuevosDe = new Map();
+  for (const v of vuelos) {
+    const t = v.trabajo;
+    const pp = pps.get(t.id);
+    const borrador = crearPlan({ ms: v.ms, horas: v.horas, nota: v.nota, lugar: t.lugar.forma ? { ...t.lugar, puntos: puntosTiempo(t.lugar) } : t.lugar, zona: pp.zona, ajustes: t.ajustes });
+    const val = valorarPlan(borrador, pp);
+    const plan = { ...borrador, estado: val.estado in NOMBRE_ESTADO ? val.estado : null };
+    planes = anadirPlan(planes, plan, Date.now(), MARGEN_DIARIO);
+    nuevosDe.set(t.id, [...(nuevosDe.get(t.id) ?? []), plan.id]);
+  }
+  almacen.guardarPlanes(planes);
+  almacen.guardarTrabajos(lista.map((x) => (nuevosDe.has(x.id) ? { ...x, planes: nuevosDe.get(x.id) } : x)));
+  sincronizarAviso([...quitar, ...[...nuevosDe.values()].flat()]);
+  $('#anuncio-agenda').textContent = `${vuelos.length === 1 ? 'Apuntado 1 vuelo' : `Apuntados ${vuelos.length} vuelos`} en «Vuelos planificados» (Previsión).${CON_AVISO && almacen.aviso() ? ' Si empeoran, te aviso.' : ''}`;
+  pintarPlanes();
+  pintarTrabajos();
 }
 
 // La previsión hora a hora de un día del permiso, dentro de la tarjeta del
@@ -1651,8 +1803,11 @@ function abrirTrabajo(id = null) {
   const ajustes = t?.ajustes ?? estado.ajustes;
   $('#trab-nombre').value = t?.nombre ?? '';
   $('#trab-tipo').value = t?.tipo ?? (TIPOS_TRABAJO.includes(estado.ajustes.mision) ? estado.ajustes.mision : 'general');
-  $('#trab-desde').value = t?.desde ?? hoy;
-  $('#trab-hasta').value = t?.hasta ?? dentroDe(6);
+  // Sin trabajo, las fechas de los permisos de la agenda (si las hay).
+  const ag = agendaGuardada();
+  const agVale = agendaLista(ag) && ag.hasta >= hoy;
+  $('#trab-desde').value = t?.desde ?? (agVale && ag.desde > hoy ? ag.desde : hoy);
+  $('#trab-hasta').value = t?.hasta ?? (agVale ? ag.hasta : dentroDe(6));
   $('#trab-hora-inicio').value = String(t?.horaInicio ?? 9);
   $('#trab-hora-fin').value = String(t?.horaFin ?? 14);
   $('#trab-jornadas').value = String(t?.jornadas ?? 1);
@@ -2672,6 +2827,8 @@ function enlazar() {
     else if (b.dataset.accion === 'cerrar-plan') $('#dlg-plan').close();
     else if (b.dataset.hueco) elegirHueco(b);
     else if (b.dataset.accion === 'nuevo-trabajo') abrirTrabajo();
+    else if (b.dataset.accion === 'agenda-cambiar') ((estado.agendaEditando = true), pintarTrabajos(), $('#ag-desde').focus());
+    else if (b.dataset.accion === 'agenda-apuntar') apuntarAgenda();
     else if (b.dataset.accion === 'exportar-copia') exportarCopia();
     else if (b.dataset.accion === 'privacidad') $('#dlg-privacidad').showModal();
     else if (b.dataset.accion === 'novedades') abrirNovedades(b.dataset.desde ?? null);
@@ -2750,6 +2907,8 @@ function enlazar() {
   $('#form-vuelo').addEventListener('submit', guardarVuelo);
   $('#form-plan').addEventListener('submit', guardarPlan);
   $('#form-trabajo').addEventListener('submit', guardarTrabajo);
+  $('#form-agenda').addEventListener('submit', guardarAgenda);
+  $('#form-agenda').addEventListener('input', () => ($('#ag-error').textContent = ''));
   $('#fichero-copia').addEventListener('change', (e) => importarCopia(e.target.files?.[0]));
   $('#trab-jornadas').addEventListener('change', pintarFraccionable);
   for (const r of document.querySelectorAll('input[name="trab-forma"]')) r.addEventListener('change', () => pintarFormaTrabajo(true));

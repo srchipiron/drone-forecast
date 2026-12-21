@@ -35,6 +35,24 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.57.0 · 21-12-2026
+
+- **Agenda de trabajos** (en Trabajos, arriba): te pregunta de qué fecha a
+  qué fecha tenéis los permisos, desde dónde salís cada día y cuántas horas
+  da de sí la jornada (9 h si no dices nada), y organiza **todos** los
+  trabajos día a día con el mejor tiempo:
+  - Los que están cerca van **el mismo día** si hay buen tiempo en los dos
+    y da tiempo (coche, media hora de montaje y el vuelo).
+  - El que está lejos (Murcia, si salís de Almería) va **en su día**,
+    porque se lo come.
+  - Mejor otro día en verde que volar en ámbar; los trabajos de varias
+    jornadas seguidas, en días seguidos.
+  - Te dice a qué hora salir y volver, cuánto coche hay y, si algo no cabe,
+    por qué (demasiado lejos, mal tiempo o fuera de fechas).
+  - Los días que aún no tienen previsión salen como provisionales.
+  - Con un toque, todo pasa a «Vuelos planificados», con aviso si empeora.
+- Un trabajo nuevo trae ya las fechas de los permisos de la agenda.
+
 ## 0.56.0 · 21-12-2026
 
 - **En el ordenador, a pantalla completa.** Las pestañas pasan a una

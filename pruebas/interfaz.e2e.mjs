@@ -726,6 +726,8 @@ try {
   // días, los apunta como vuelos planificados, se edita y se borra.
   await page.locator('[data-vista="trabajos"]').click();
   assert.equal(await page.textContent('#lista-trabajos'), 'Aún no tienes trabajos.');
+  assert.match(await page.textContent('#agenda-resumen'), /Añade tus trabajos/, 'sin trabajos, la agenda espera');
+  assert.equal(await page.locator('#form-agenda').isVisible(), false);
   await page.locator('[data-accion="nuevo-trabajo"]').click();
   await page.locator('#dlg-trabajo').waitFor();
   assert.equal(await page.isDisabled('#trab-fraccionable'), true, 'con una jornada no hay nada que partir');
@@ -939,6 +941,45 @@ try {
   await page.locator('#lista-trabajos .trabajo:nth-child(2) [data-editar-trabajo]').click();
   assert.equal(await page.isChecked('#trab-exclusivo'), true, 'el formulario lo trae marcado');
   await page.locator('[data-accion="cerrar-trabajo"]').click();
+  // La agenda: pregunta las fechas de los permisos (ya puestas, las de los
+  // trabajos), de dónde se sale y la jornada; organiza los dos trabajos y
+  // los apunta de una vez.
+  assert.ok(await page.locator('#form-agenda').isVisible(), 'sin fechas, la agenda pregunta');
+  assert.match(await page.textContent('#form-agenda legend'), /¿De qué fecha a qué fecha tenéis los permisos\?/);
+  const [agDesde, agHasta] = [await page.inputValue('#ag-desde'), await page.inputValue('#ag-hasta')];
+  assert.match(agDesde, /^\d{4}-\d\d-\d\d$/);
+  assert.ok(agHasta > agDesde, 'las fechas de los permisos de los trabajos');
+  assert.match(await page.locator('#ag-base option').first().textContent(), /\(el de la previsión\)$/);
+  assert.equal(await page.inputValue('#ag-jornada'), '9');
+  await page.fill('#ag-hasta', '2020-01-01');
+  await page.locator('#form-agenda button[type="submit"]').click();
+  assert.match(await page.textContent('#ag-error'), /va antes que la inicial/);
+  // Tres días, todos con previsión (el último del permiso llega a medias y
+  // sería provisional).
+  const agFin = await page.evaluate((d) => new Date(Date.parse(`${d}T12:00:00Z`) + 3 * 86400000).toISOString().slice(0, 10), agDesde);
+  await page.fill('#ag-hasta', agFin);
+  assert.equal(await page.textContent('#ag-error'), '');
+  await page.locator('#form-agenda button[type="submit"]').click();
+  await page.locator('#agenda-plan .ag-dia').first().waitFor();
+  assert.equal(await page.locator('#form-agenda').isVisible(), false, 'organizada, el formulario se pliega');
+  assert.equal(await page.locator('#agenda-plan .ag-parada').count(), 2, 'los dos trabajos, en la agenda');
+  assert.match(await page.textContent('#agenda-plan .ag-parada'), /^\d\d:\d\d–\d\d:\d\d (Normal|Los dos)/);
+  assert.match(await page.textContent('#agenda-plan .ag-dia > .nota'), /^Sales a las \d\d:\d\d, vuelves sobre las \d\d:\d\d/);
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:agenda')).jornadaMax), 9);
+  await page.locator('[data-accion="agenda-apuntar"]').click();
+  assert.match(await page.textContent('#anuncio-agenda'), /^Apuntados 2 vuelos en «Vuelos planificados»/);
+  const notasAgenda = await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:planes')).map((x) => x.nota).filter((n) => /^(Los dos|Normal)/.test(n)).sort());
+  assert.equal(notasAgenda.length, 2);
+  assert.match(notasAgenda[0], /^(Los dos|Normal) · de \d\d:\d\d a \d\d:\d\d$/);
+  // «Cambiar» vuelve a abrir las preguntas con lo guardado.
+  await page.locator('[data-accion="agenda-cambiar"]').click();
+  assert.ok(await page.locator('#form-agenda').isVisible());
+  assert.equal(await page.inputValue('#ag-hasta'), agFin);
+  // Un trabajo nuevo trae las fechas de la agenda.
+  await page.locator('[data-accion="nuevo-trabajo"]').click();
+  assert.equal(await page.inputValue('#trab-hasta'), agFin);
+  await page.locator('[data-accion="cerrar-trabajo"]').click();
+  await page.evaluate(() => localStorage.removeItem('drone-forecast:agenda'));
   await page.evaluate(() => localStorage.removeItem('drone-forecast:trabajos'));
   await page.evaluate(() => localStorage.removeItem('drone-forecast:planes'));
   await page.locator('[data-vista="prevision"]').click();

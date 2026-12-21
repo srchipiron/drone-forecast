@@ -945,6 +945,36 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 .nota-vuelo textarea { width: 100%; color: var(--texto); background: var(--tarjeta-2); border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.6rem; }
 
 /* ── Trabajos ────────────────────────────────────────────────────── */
+.form-agenda { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+
+.form-agenda fieldset { border: 0; margin: 0; padding: 0; }
+
+.form-agenda legend { font-weight: 650; margin-bottom: 0.3rem; }
+
+.form-agenda label { display: grid; gap: 0.25rem; }
+
+.fila-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+
+.ag-resumen { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.8rem; }
+
+.ag-dias { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.6rem; }
+
+.ag-dia { padding: 0.6rem 0.7rem; background: var(--tarjeta-2); border-radius: var(--radio-pequeno); border-left: 4px solid var(--ok); }
+
+.ag-dia.provisional { border-left-style: dashed; border-left-color: var(--borde); }
+
+.ag-dia.con-precaucion { border-left-color: var(--precaucion); }
+
+.ag-paradas { margin: 0.4rem 0 0; padding-left: 1.3rem; display: grid; gap: 0.3rem; }
+
+.ag-hora { font-variant-numeric: tabular-nums; font-weight: 650; }
+
+.ag-parada.e-precaucion .ag-estado { color: var(--precaucion); }
+
+.ag-parada.e-ok .ag-estado { color: var(--ok); }
+
+.ag-fuera { color: var(--no); }
+
 .lista-trabajos { list-style: none; margin: 0 0 0.6rem; padding: 0; display: grid; gap: 0.6rem; }
 
 .lista-trabajos:empty { display: none; }

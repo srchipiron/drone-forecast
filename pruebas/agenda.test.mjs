@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
 import { crearTrabajo } from '../src/motor/trabajos.js';
-import { JORNADA_MAX, MONTAJE, ajustesAgenda, horaReloj, horasViaje, organizarAgenda, planesDeAgenda } from '../src/motor/agenda.js';
+import { JORNADA_MAX, MONTAJE, ajustesAgenda, duracionTexto, horaReloj, horasViaje, icsAgenda, msDeHora, recorridoDia, textoAgenda, organizarAgenda, planesDeAgenda } from '../src/motor/agenda.js';
 import { AHORA, LUGAR, constelacionSintetica, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
 
 // La previsión sintética: del 21 al 27-06-2026 (Madrid); AHORA, el 21 a las
@@ -49,20 +49,31 @@ test('agenda: los dos de Almería el mismo día y Murcia en otro, que se come el
   const ida = horasViaje(SITIOS.base, SITIOS.murcia);
   assert.ok(ida > 2.2 && ida < 2.9, `a Murcia, unas 2 h y media de coche: ${ida}`);
   assert.ok(Math.abs(murcia.conduccion - 2 * ida) < 1e-9, 'ida y vuelta');
-  assert.ok(murcia.salida >= 7 - 1e-9, `con el mismo tiempo todo el día, no se sale antes de las 7: ${murcia.salida}`);
+  assert.ok(murcia.salida >= 8 - 1e-9, `no se sale antes de la hora de la oficina: ${murcia.salida}`);
+  assert.ok(Math.abs(a.conduccionMedia - a.conduccion / 2) < 1e-9, 'coche de media por día');
   const nijar = horasViaje(SITIOS.base, SITIOS.nijar);
   assert.ok(nijar > 0.5 && nijar < 0.9, `a Níjar, media hora larga: ${nijar}`);
   assert.ok(murcia.vuelta - murcia.salida <= JORNADA_MAX);
   // En Almería: primero el vuelo que antes se puede (a las 9) y luego el
   // otro, tras el coche y el montaje.
   const [a1, a2] = almeria.paradas;
-  assert.equal(a1.inicio, 9);
+  // Saliendo de la oficina a las 8 (por defecto): el coche y el montaje, y a
+  // volar en el primer cuarto de hora que cabe.
+  assert.equal(a1.inicio, Math.ceil((8 + a1.viaje + MONTAJE) * 4) / 4);
   assert.ok(a2.inicio >= a1.fin + a2.viaje + MONTAJE, 'da tiempo a llegar y montar');
-  assert.ok(Math.abs(almeria.salida - (9 - MONTAJE - a1.viaje)) < 1e-9 && a1.viaje > 0, `sale de casa a tiempo para llegar y montar a las 9: ${almeria.salida}`);
+  assert.equal(almeria.salida, 8, 'sale de la oficina a su hora (y espera los minutos del redondeo)');
+  assert.ok(Math.abs(almeria.jornada - (almeria.vuelta - 8)) < 1e-9, 'la jornada cuenta desde la salida de la oficina');
   assert.equal(a.sinSitio.length, 0);
-  // Si solo se puede volar a primera hora, se madruga.
-  const temprano = agenda([[trabajo('murcia', { horaInicio: 8 }), (k) => (k % 24 < 10 ? 2 : 20)]]);
-  assert.ok(temprano.dias[0].salida < 6, `madrugón: ${temprano.dias[0].salida}`);
+  // Si solo se puede volar a primera hora: saliendo a las 8 no se llega;
+  // saliendo a las 5, sí. Y si hay que esperar al buen tiempo, se sale más
+  // tarde, pero la jornada cuenta desde la hora de la oficina.
+  const temprano = (salidaOficina) => agenda([[trabajo('murcia', { horaInicio: 8 }), (k) => (k % 24 < 11 ? 2 : 20)]], { salidaOficina });
+  assert.equal(temprano(8).dias.length, 0);
+  assert.equal(temprano(8).sinSitio[0].porQue, 'lejos');
+  assert.equal(temprano(5).dias[0].salida, 5);
+  const tarde = agenda([[trabajo('puerto', { horaFin: 18 }), (k) => (k % 24 >= 14 ? 2 : 20)]]).dias[0];
+  assert.ok(tarde.salida > 13, `se sale cuando hace falta: ${tarde.salida}`);
+  assert.ok(Math.abs(tarde.jornada - (tarde.vuelta - 8)) < 1e-9);
   const planes = planesDeAgenda(a);
   assert.equal(planes.length, 3, 'un vuelo planificado por parada');
   // El segundo de Almería empieza a un cuarto de hora: el plan, desde la hora
@@ -125,7 +136,41 @@ test('agenda: más allá de la previsión, días provisionales que no se apuntan
 });
 
 test('agenda: los ajustes que no valen se cambian por los de siempre', () => {
-  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX });
+  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30, salidaOficina: 2 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX, salidaOficina: 8 });
+  assert.equal(ajustesAgenda({ salidaOficina: '7.6' }).salidaOficina, 7.5, 'en cuartos de hora');
   assert.deepEqual(ajustesAgenda({ base: { nombre: 'Casa', lat: 1, lon: 2 }, desde: '2026-06-22', jornadaMax: '10' }).jornadaMax, 10);
   assert.equal(horasViaje(SITIOS.base, { lat: 36.8405, lon: -2.468 }), 0, 'a menos de 1 km, a pie');
+});
+
+test('agenda: en texto para el equipo, al calendario y en el mapa', () => {
+  const ajustes = { base: SITIOS.base, desde: '2026-06-22', hasta: '2026-06-26' };
+  const a = agenda([[trabajo('murcia', { nombre: 'Nave <b>' })], [trabajo('puerto')], [trabajo('nijar')], [trabajo('bilbao')]], ajustes);
+  const texto = textoAgenda(a, ajustes);
+  const lineas = texto.split('\n');
+  assert.match(lineas[0], /^Agenda de trabajos · lun, 22 jun – vie, 26 jun · desde Almería$/);
+  assert.match(texto, /\nlun, 22 jun: salir \d\d:\d\d, volver \d\d:\d\d, \d+ h( \d+)? de coche\n/);
+  assert.match(texto, /· \d\d:\d\d–\d\d:\d\d Nave <b> \(Murcia\) — buen tiempo/);
+  assert.match(lineas.at(-1), /^Sin sitio: Bilbao\.$/);
+  assert.equal(duracionTexto(1.58), '1 h 35');
+  assert.equal(duracionTexto(0.66), '40 min');
+
+  const ics = icsAgenda(a, ajustes, AHORA);
+  assert.equal(ics.match(/BEGIN:VEVENT/g).length, 2, 'un evento por día');
+  assert.match(ics, /SUMMARY:Trabajo con dron · (Puerto de Almería \+ Níjar|Níjar \+ Puerto de Almería)/);
+  assert.ok(ics.split('\r\n').every((l) => new TextEncoder().encode(l).length <= 75), 'líneas dobladas a 75 octetos');
+  // El evento empieza a la salida: la hora local de la parada menos el coche y el montaje.
+  const d = a.dias[0];
+  assert.equal(msDeHora(d, d.paradas[0].inicio), d.paradas[0].ms);
+  const inicio = ics.match(/DTSTART:(\d{8}T\d{6}Z)/)[1];
+  const esperado = new Date(msDeHora(d, d.salida)).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  assert.equal(inicio, esperado);
+  // Días provisionales: ni hora ni evento.
+  const prov = agenda([[trabajo('puerto', { desde: '2026-06-29', hasta: '2026-07-01' })]]);
+  assert.equal(msDeHora(prov.dias[0], 9), null);
+  assert.equal(icsAgenda(prov, ajustes, AHORA), null);
+
+  const r = recorridoDia(d, ajustes);
+  assert.equal(r.length, d.paradas.length + 2, 'base, paradas y vuelta a la base');
+  assert.deepEqual(r[0], { lat: SITIOS.base.lat, lon: SITIOS.base.lon });
+  assert.equal(recorridoDia(d, {}).length, d.paradas.length, 'sin base, solo las paradas');
 });

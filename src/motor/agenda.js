@@ -11,6 +11,7 @@
 
 import { distanciaKm } from './traza.js';
 import { fechasEntre, partesLocales } from './trabajos.js';
+import { doblar, escIcs, fechaIcs } from './planificado.js';
 
 // Nueve horas: la jornada ordinaria máxima del Estatuto de los Trabajadores
 // (art. 34.3), contando el coche, que también es trabajo. Se puede cambiar.
@@ -42,11 +43,13 @@ export const kmViaje = (a, b) => distanciaKm(a, b) * RODEO;
 // día o se conduce); un día aún sin previsión, como seis (puede salir bien o
 // mal: mejor que el ámbar seguro, peor que el verde). Una jornada sin sitio
 // cuesta más que cualquier otra cosa. Y a igualdad, antes que después.
-const COSTE = { dia: 4, ambar: 10, provisional: 6, sinSitio: 1000, retraso: 0.01, madrugon: 0.5 };
-// Salir de casa antes de las 7 cuesta media hora de coche por cada hora de
-// madrugón: con el mismo tiempo, mejor volar a las 11 saliendo a las 8 que a
-// las 9 saliendo a las 6. Si solo hay buen tiempo temprano, se madruga.
-export const SALIDA_TEMPRANA = 7;
+const COSTE = { dia: 4, ambar: 10, provisional: 6, sinSitio: 1000, retraso: 0.01 };
+// A qué hora se sale de la oficina (la base): antes no se va a ningún sitio,
+// y la jornada empieza a contar ahí, aunque ese día convenga salir más tarde
+// (se está en la oficina). Por defecto las 8, la entrada más habitual; cada
+// uno pone la suya.
+export const SALIDA_OFICINA = 8;
+export const SALIDA_LIMITES = [4, 12];
 const VOLABLE = new Set(['ok', 'precaucion', 'sin-prevision']);
 const MAX_PERMUTAR = 5;
 
@@ -58,11 +61,14 @@ export function ajustesAgenda(a) {
   const base = b && Number.isFinite(b.lat) && Number.isFinite(b.lon) && Math.abs(b.lat) <= 90 && Math.abs(b.lon) <= 180 ? { nombre: String(b.nombre ?? '').slice(0, 120), lat: b.lat, lon: b.lon } : null;
   const fecha = (s) => (typeof s === 'string' && FECHA.test(s) ? s : null);
   const j = Number(x.jornadaMax);
+  const o = Number(x.salidaOficina);
   return {
     base,
     desde: fecha(x.desde),
     hasta: fecha(x.hasta),
     jornadaMax: Number.isFinite(j) && j >= JORNADA_LIMITES[0] && j <= JORNADA_LIMITES[1] ? j : JORNADA_MAX,
+    // En cuartos de hora («08:15»).
+    salidaOficina: x.salidaOficina !== undefined && x.salidaOficina !== null && x.salidaOficina !== '' && Number.isFinite(o) && o >= SALIDA_LIMITES[0] && o <= SALIDA_LIMITES[1] ? Math.round(o * 4) / 4 : SALIDA_OFICINA,
   };
 }
 
@@ -112,30 +118,36 @@ function franja(u, dia, desde, verde) {
  * primera verde y la primera volable), y la que menos cuesta.
  * @returns {{coste: number, paradas: object[], salida: number, vuelta: number, conduccion: number, km: number} | null}
  */
-function recorrer(orden, dia, base, jornadaMax) {
+function recorrer(orden, dia, base, jornadaMax, salidaMin) {
   let mejor = null;
   const paradas = [];
   const paso = (i, t, pos) => {
     if (i === orden.length) {
       const vuelta = t + (base ? horasViaje(pos, base) : 0);
       const primera = paradas[0];
-      const salida = primera.inicio - MONTAJE - primera.viaje;
-      if (vuelta - salida > jornadaMax + 1e-9) return;
+      // Si se sale menos de un cuarto de hora después de la oficina (lo que
+      // redondea el vuelo al cuarto), se sale a su hora y se espera allí.
+      const justa = primera.inicio - MONTAJE - primera.viaje;
+      const salida = base && justa - salidaMin < CUARTO - 1e-9 ? Math.min(justa, salidaMin) : justa;
+      // Con oficina, la jornada cuenta desde su hora de salida; sin ella,
+      // desde que se empieza a montar en el primer sitio.
+      const empieza = base ? Math.min(salida, salidaMin) : salida;
+      if (vuelta - empieza > jornadaMax + 1e-9) return;
       const conduccion = paradas.reduce((s, x) => s + x.viaje, 0) + (base ? horasViaje(pos, base) : 0);
       const km = paradas.reduce((s, x) => s + x.km, 0) + (base ? kmViaje(pos, base) : 0);
       const ambar = paradas.filter((x) => x.estado === 'precaucion').length;
       const prov = paradas.filter((x) => x.estado === 'sin-prevision').length;
       // A igualdad, el día que acaba antes.
-      const madrugon = base ? Math.max(0, SALIDA_TEMPRANA - salida) : 0;
-      const coste = COSTE.dia + conduccion + COSTE.ambar * ambar + COSTE.provisional * prov + COSTE.madrugon * madrugon + vuelta * 1e-4;
-      if (!mejor || coste < mejor.coste) mejor = { coste, paradas: paradas.map((x) => ({ ...x })), salida, vuelta, conduccion, km };
+      const coste = COSTE.dia + conduccion + COSTE.ambar * ambar + COSTE.provisional * prov + vuelta * 1e-4;
+      if (!mejor || coste < mejor.coste) mejor = { coste, paradas: paradas.map((x) => ({ ...x })), salida, vuelta, empieza, conduccion, km };
       return;
     }
     const u = orden[i];
     const viaje = pos ? horasViaje(pos, u.lugar) : 0;
     const km = pos ? kmViaje(pos, u.lugar) : 0;
-    // La primera parada, lo antes posible o sin salir antes de las 7.
-    const desdes = i === 0 ? [0, ...(base ? [SALIDA_TEMPRANA + viaje + MONTAJE] : [])] : [t + viaje + MONTAJE];
+    // La primera parada: saliendo de la oficina a su hora (o más tarde), el
+    // coche y el montaje. Sin oficina, desde que se empieza a montar allí.
+    const desdes = [i === 0 ? salidaMin + viaje + MONTAJE : t + viaje + MONTAJE];
     const vistas = new Set();
     for (const [desde, verde] of desdes.flatMap((d) => [[d, true], [d, false]])) {
       const k = franja(u, dia, desde, verde);
@@ -184,7 +196,9 @@ function vecinoCercano(us, base) {
  * @returns {{dias: object[], sinSitio: object[], conduccion: number, km: number}}
  */
 export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
-  const { base, jornadaMax } = ajustesAgenda(ajustes);
+  const { base, jornadaMax, salidaOficina } = ajustesAgenda(ajustes);
+  // Hoy no se sale antes de ahora (la hora siguiente, por redondear).
+  const salidaDe = (u, dia) => (dia === u.hoy ? Math.max(salidaOficina, u.horaAhora + 1) : salidaOficina);
   const { desde, hasta } = ajustesAgenda(ajustes);
   const sinSitio = [];
   const unidades = [];
@@ -203,7 +217,8 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
       continue;
     }
     const horas = new Map(dias.map((c) => [c, horasDelDia(t, p, c, ahora)]));
-    const us = [...Array(t.jornadas)].map((_, i) => ({ id: `${t.id}#${i}`, trabajo: t, lugar: { lat: t.lugar.lat, lon: t.lugar.lon }, dias, horas, zona: p.zona }));
+    const ya = partesLocales(ahora, p.zona);
+    const us = [...Array(t.jornadas)].map((_, i) => ({ id: `${t.id}#${i}`, trabajo: t, lugar: { lat: t.lugar.lat, lon: t.lugar.lon }, dias, horas, zona: p.zona, hoy: ya.clave, horaAhora: ya.hora }));
     unidades.push(...us);
     if (t.jornadas > 1 && !t.fraccionable) grupos.push({ us, seguidos: true, trabajo: t });
     else for (const u of us) grupos.push({ us: [u], seguidos: false, trabajo: t });
@@ -223,7 +238,7 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
     const ordenes = us.length <= MAX_PERMUTAR ? permutaciones(us) : [vecinoCercano(us, base)];
     let mejor = null;
     for (const o of ordenes) {
-      const r = recorrer(o, dia, base, jornadaMax);
+      const r = recorrer(o, dia, base, jornadaMax, Math.max(...o.map((u) => salidaDe(u, dia))));
       if (r && (!mejor || r.coste < mejor.coste)) mejor = r;
     }
     memo.set(clave, mejor);
@@ -283,9 +298,10 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
 
   for (const g of grupos) {
     if (asignado.has(g.us[0].id)) continue;
-    // Sin sitio: ¿por el tiempo, o porque ni yendo solo un día cabe?
-    const solo = g.us[0].dias.some((c) => recorrer([g.us[0]], c, base, Infinity));
-    const lejos = solo && !g.us[0].dias.some((c) => recorrer([g.us[0]], c, base, jornadaMax));
+    // Sin sitio: ¿por el tiempo, o por la distancia? Si saliendo cuando
+    // hiciera falta y sin límite de jornada hay hueco, es por lejos.
+    const solo = g.us[0].dias.some((c) => recorrer([g.us[0]], c, base, Infinity, c === g.us[0].hoy ? g.us[0].horaAhora + 1 : -24));
+    const lejos = solo && !g.us[0].dias.some((c) => recorrer([g.us[0]], c, base, jornadaMax, salidaDe(g.us[0], c)));
     const ya = sinSitio.find((x) => x.trabajo === g.trabajo);
     if (ya) ya.jornadas += g.us.length;
     else sinSitio.push({ trabajo: g.trabajo, jornadas: g.us.length, porQue: lejos ? 'lejos' : 'tiempo' });
@@ -306,6 +322,8 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
       provisional: r.paradas.some((x) => x.estado === 'sin-prevision'),
       salida: r.salida,
       vuelta: r.vuelta,
+      // Lo que dura la jornada (desde la salida de la oficina o el primer montaje).
+      jornada: r.vuelta - r.empieza,
       conduccion: r.conduccion,
       km: r.km,
       paradas: r.paradas.map((x) => ({
@@ -324,7 +342,8 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
       })),
     };
   });
-  return { dias, sinSitio, conduccion: dias.reduce((s, d) => s + d.conduccion, 0), km: dias.reduce((s, d) => s + d.km, 0) };
+  const conduccion = dias.reduce((s, d) => s + d.conduccion, 0);
+  return { dias, sinSitio, conduccion, km: dias.reduce((s, d) => s + d.km, 0), conduccionMedia: dias.length ? conduccion / dias.length : 0 };
 }
 
 const hhmm = (h) => `${String(Math.floor(h + 1e-9)).padStart(2, '0')}:${String(Math.round((h - Math.floor(h + 1e-9)) * 60)).padStart(2, '0')}`;
@@ -347,4 +366,92 @@ export function planesDeAgenda(agenda) {
         nota: `${x.trabajo.nombre}${x.de > 1 ? ` · jornada ${x.jornada} de ${x.de}` : ''} · de ${horaReloj(x.inicio)} a ${horaReloj(x.fin)}`,
       })),
   );
+}
+
+// ---------- Para contarla: texto, calendario y mapa ----------
+
+/** «1 h 35», «40 min» (redondeado a 5 minutos). */
+export function duracionTexto(h) {
+  const m = Math.round((h * 60) / 5) * 5;
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60}` : ''}`;
+}
+const fmtDia = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const fechaCorta = (clave) => fmtDia.format(new Date(`${clave}T12:00:00Z`));
+const ESTADO_TEXTO = { ok: 'buen tiempo', precaucion: 'con precaución', 'sin-prevision': 'aún sin previsión' };
+
+/**
+ * El instante de una hora local de un día de la agenda, sacado de una parada
+ * con previsión (la previsión da el instante de cada hora local). Sin
+ * ninguna (día provisional), null.
+ */
+export function msDeHora(dia, hora) {
+  const x = dia.paradas.find((p) => p.ms !== null);
+  return x ? x.ms - (x.inicio - hora) * 3600000 : null;
+}
+
+/**
+ * La agenda en texto, para mandarla por WhatsApp a quien va contigo.
+ * @param {{dias: object[], sinSitio: object[], conduccion: number}} ag  organizarAgenda()
+ * @param {{base: object|null, desde: string, hasta: string}} ajustes
+ */
+export function textoAgenda(ag, ajustes) {
+  const { base } = ajustesAgenda(ajustes);
+  const lineas = [`Agenda de trabajos · ${fechaCorta(ajustes.desde)} – ${fechaCorta(ajustes.hasta)}${base?.nombre ? ` · desde ${base.nombre}` : ''}`];
+  for (const d of ag.dias) {
+    const coche = d.conduccion ? `, ${duracionTexto(d.conduccion)} de coche` : '';
+    lineas.push('', `${fechaCorta(d.clave)}${d.provisional ? ' (provisional)' : ''}: ${base ? `salir ${horaReloj(d.salida)}, volver ${horaReloj(d.vuelta)}` : `de ${horaReloj(d.paradas[0].inicio)} a ${horaReloj(d.paradas.at(-1).fin)}`}${coche}`);
+    for (const x of d.paradas) {
+      const sitio = x.trabajo.lugar.nombre ? ` (${x.trabajo.lugar.nombre})` : '';
+      const jornada = x.de > 1 ? `, jornada ${x.jornada} de ${x.de}` : '';
+      const motivos = x.estado === 'precaucion' && x.motivos.length ? `: ${x.motivos.join(', ').toLowerCase()}` : '';
+      lineas.push(`· ${horaReloj(x.inicio)}–${horaReloj(x.fin)} ${x.trabajo.nombre}${sitio}${jornada} — ${ESTADO_TEXTO[x.estado]}${motivos}`);
+    }
+  }
+  if (ag.sinSitio.length) lineas.push('', `Sin sitio: ${ag.sinSitio.map((x) => x.trabajo.nombre).join(', ')}.`);
+  return lineas.join('\n');
+}
+
+/**
+ * La agenda al calendario: un evento por día, de la salida a la vuelta, con
+ * los vuelos en la descripción. Los días provisionales no van (aún no se
+ * sabe a qué hora). Recordatorio la víspera, como los vuelos planificados.
+ */
+export function icsAgenda(ag, ajustes, ahora = Date.now()) {
+  const { base } = ajustesAgenda(ajustes);
+  const eventos = ag.dias
+    .filter((d) => !d.provisional && msDeHora(d, 0) !== null)
+    .flatMap((d) => {
+      const inicio = msDeHora(d, base ? d.salida : d.paradas[0].inicio - MONTAJE);
+      const fin = msDeHora(d, d.vuelta);
+      const sitios = [...new Set(d.paradas.map((x) => x.trabajo.lugar.nombre || x.trabajo.nombre))];
+      const detalle = d.paradas.map((x) => `${horaReloj(x.inicio)}–${horaReloj(x.fin)} ${x.trabajo.nombre}${x.trabajo.lugar.nombre ? ` (${x.trabajo.lugar.nombre})` : ''} — ${ESTADO_TEXTO[x.estado]}`);
+      const primera = d.paradas[0].trabajo.lugar;
+      return [
+        'BEGIN:VEVENT',
+        `UID:agenda-${d.clave}-${d.paradas.map((x) => x.trabajo.id).join('-')}@drone-forecast`,
+        `DTSTAMP:${fechaIcs(ahora)}`,
+        `DTSTART:${fechaIcs(inicio)}`,
+        `DTEND:${fechaIcs(fin)}`,
+        `SUMMARY:${escIcs(`Trabajo con dron · ${sitios.join(' + ')}`)}`,
+        `LOCATION:${escIcs(sitios.join(', '))}`,
+        `GEO:${primera.lat.toFixed(6)};${primera.lon.toFixed(6)}`,
+        `DESCRIPTION:${escIcs([...detalle, d.conduccion ? `${duracionTexto(d.conduccion)} de coche.` : '', 'Mira la previsión otra vez en Drone Forecast antes de salir.'].filter(Boolean).join('\n'))}`,
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${escIcs('Mira la previsión del trabajo de mañana')}`,
+        'TRIGGER:-PT18H',
+        'END:VALARM',
+        'END:VEVENT',
+      ];
+    });
+  if (!eventos.length) return null;
+  const lineas = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Drone Forecast//Agenda de trabajos//ES', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', ...eventos, 'END:VCALENDAR'];
+  return `${lineas.map(doblar).join('\r\n')}\r\n`;
+}
+
+/** Los puntos del recorrido de un día, para el mapa: base, paradas y base. */
+export function recorridoDia(dia, ajustes) {
+  const { base } = ajustesAgenda(ajustes);
+  const paradas = dia.paradas.map((x) => ({ lat: x.trabajo.lugar.lat, lon: x.trabajo.lugar.lon }));
+  return base ? [{ lat: base.lat, lon: base.lon }, ...paradas, { lat: base.lat, lon: base.lon }] : paradas;
 }

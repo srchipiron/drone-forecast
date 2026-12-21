@@ -831,6 +831,7 @@ try {
   await page.fill('#trab-nombre', 'Inspección línea');
   // Un punto: tocar el mapa lo pone y tocar otra vez lo mueve (sigue siendo uno).
   await page.locator('#trab-mapa .mapa-zoom').waitFor();
+  assert.equal(await page.getAttribute('#trab-mapa', 'aria-label'), 'Mapa: arrastra para moverte y toca para poner el punto. Con el teclado: flechas para moverlo, + y − para acercar o alejar.', 'cada mapa conserva su etiqueta');
   await page.locator('#trab-mapa').click({ position: { x: 120, y: 120 } });
   assert.match(await page.textContent('#trab-puntos'), /^Punto: -?\d+\.\d{5}, -?\d+\.\d{5}\.$/);
   assert.equal(await page.inputValue('#trab-nombre-zona'), 'Punto del mapa');
@@ -949,8 +950,20 @@ try {
   const [agDesde, agHasta] = [await page.inputValue('#ag-desde'), await page.inputValue('#ag-hasta')];
   assert.match(agDesde, /^\d{4}-\d\d-\d\d$/);
   assert.ok(agHasta > agDesde, 'las fechas de los permisos de los trabajos');
-  assert.match(await page.locator('#ag-base option').first().textContent(), /\(el de la previsión\)$/);
-  assert.equal(await page.inputValue('#ag-jornada'), '9');
+  // La oficina va en Ajustes: sin ella, cada día empieza en el primer trabajo.
+  assert.match(await page.textContent('#ag-oficina'), /^Sin oficina: cada día empieza en el primer trabajo · jornadas de hasta 9 h\./);
+  await page.locator('#ag-oficina [data-accion="ir-oficina"]').click();
+  assert.ok(await page.locator('#oficina').isVisible(), 'lleva a Ajustes, a la oficina');
+  assert.match(await page.locator('#of-lugar option').first().textContent(), /\(el de la previsión\)$/);
+  assert.equal(await page.inputValue('#of-salida'), '08:00');
+  assert.equal(await page.inputValue('#of-jornada'), '9');
+  await page.selectOption('#of-lugar', 'lugar');
+  await page.fill('#of-salida', '08:30');
+  await page.locator('#of-salida').dispatchEvent('change');
+  assert.match(await page.textContent('#oficina-actual'), /^Saliendo de .+ a las 08:30 · jornadas de hasta 9 h\.$/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:agenda')).salidaOficina), 8.5);
+  await page.locator('#pestana-trabajos').click();
+  assert.match(await page.textContent('#ag-oficina'), /^Saliendo de .+ a las 08:30/);
   await page.fill('#ag-hasta', '2020-01-01');
   await page.locator('#form-agenda button[type="submit"]').click();
   assert.match(await page.textContent('#ag-error'), /va antes que la inicial/);
@@ -964,13 +977,33 @@ try {
   assert.equal(await page.locator('#form-agenda').isVisible(), false, 'organizada, el formulario se pliega');
   assert.equal(await page.locator('#agenda-plan .ag-parada').count(), 2, 'los dos trabajos, en la agenda');
   assert.match(await page.textContent('#agenda-plan .ag-parada'), /^\d\d:\d\d–\d\d:\d\d (Normal|Los dos)/);
-  assert.match(await page.textContent('#agenda-plan .ag-dia > .nota'), /^Sales a las \d\d:\d\d, vuelves sobre las \d\d:\d\d/);
+  const lineaDia = await page.textContent('#agenda-plan .ag-dia > .nota');
+  assert.match(lineaDia, /^Sales a las \d\d:\d\d, vuelves sobre las \d\d:\d\d.* · jornada de \d/);
+  assert.ok(lineaDia.match(/Sales a las (\d\d:\d\d)/)[1] >= '08:30', `no antes de la hora de la oficina: ${lineaDia}`);
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:agenda')).jornadaMax), 9);
   await page.locator('[data-accion="agenda-apuntar"]').click();
   assert.match(await page.textContent('#anuncio-agenda'), /^Apuntados 2 vuelos en «Vuelos planificados»/);
   const notasAgenda = await page.evaluate(() => JSON.parse(localStorage.getItem('drone-forecast:planes')).map((x) => x.nota).filter((n) => /^(Los dos|Normal)/.test(n)).sort());
   assert.equal(notasAgenda.length, 2);
   assert.match(notasAgenda[0], /^(Los dos|Normal) · de \d\d:\d\d a \d\d:\d\d$/);
+  // El día en el mapa: el recorrido de la base a los trabajos y vuelta.
+  await page.locator('[data-agenda-mapa]').first().click();
+  await page.locator('.ag-mapa .mapa-zoom').waitFor();
+  assert.equal(await page.locator('[data-agenda-mapa]').first().getAttribute('aria-expanded'), 'true');
+  assert.equal(await page.locator('.ag-mapa .ruta-linea').count(), 1);
+  assert.ok((await page.locator('.ag-mapa .ruta-punto').count()) >= 3, 'base, trabajos y vuelta');
+  await page.locator('[data-agenda-mapa]').first().click();
+  assert.equal(await page.locator('.ag-mapa').count(), 0, 'otra vez, se cierra');
+  // Compartir (sin menú del sistema, al portapapeles) y al calendario.
+  await page.locator('[data-accion="agenda-compartir"]').click();
+  await page.locator('[data-accion="agenda-compartir"]').filter({ hasText: 'Copiada' }).waitFor();
+  assert.match(await page.evaluate(() => navigator.clipboard.readText()), /^Agenda de trabajos · [^\n]+\n\n[^\n]+: salir \d\d:\d\d, volver \d\d:\d\d[^\n]*\n· \d\d:\d\d–\d\d:\d\d (Normal|Los dos) \(Getafe\)/);
+  const descargaAgenda = page.waitForEvent('download');
+  await page.locator('[data-accion="agenda-calendario"]').click();
+  const icsAg = await descargaAgenda;
+  assert.match(icsAg.suggestedFilename(), /^agenda-\d{4}-\d\d-\d\d\.ics$/);
+  const textoAg = (await readFile(await icsAg.path(), 'utf8')).replace(/\r\n /g, '');
+  assert.match(textoAg, /\r\nSUMMARY:Trabajo con dron · Getafe\r\n/);
   // «Cambiar» vuelve a abrir las preguntas con lo guardado.
   await page.locator('[data-accion="agenda-cambiar"]').click();
   assert.ok(await page.locator('#form-agenda').isVisible());
@@ -1383,7 +1416,13 @@ try {
     assert.ok(await pE.locator('#dlg-lugar').isVisible(), 'L abre el lugar');
     await pE.keyboard.type('2');
     assert.equal(await pE.locator('#pestana-prevision').getAttribute('aria-selected'), 'true', 'escribiendo, los números son números');
-    await pE.keyboard.press('Escape');
+    await pE.locator('#dlg-lugar [value="cerrar"]').click();
+    // El diálogo de un trabajo, ancho y con un mapa grande.
+    await pE.locator('#pestana-trabajos').click();
+    await pE.locator('[data-accion="nuevo-trabajo"]').click();
+    await pE.locator('#trab-mapa .mapa-zoom').waitFor();
+    const [dlg, mapaT] = [await caja('#dlg-trabajo'), await caja('#trab-mapa')];
+    assert.ok(dlg.width > 760 && mapaT.height > 400, `diálogo ${dlg.width} px, mapa ${mapaT.height} px de alto`);
     await ctxE.close();
   }
 

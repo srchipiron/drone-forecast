@@ -1,9 +1,10 @@
 // Copia de seguridad de todo lo tuyo: un fichero JSON con ajustes, lugar,
-// favoritos, diario, vuelos planificados, trabajos, rutas en moto y preferencias. Sirve
+// favoritos, diario, vuelos planificados, trabajos, oficina y agenda, rutas en moto y preferencias. Sirve
 // para cambiar de móvil o de dirección de la app (lo guardado en el
 // navegador no viaja solo). Al leerla, cada parte pasa por su validación:
 // un fichero roto o manipulado no mete nada raro.
 
+import { ajustesAgenda } from './agenda.js';
 import { diarioValido } from './diario.js';
 import { MARGEN_DIARIO, planesValidos } from './planificado.js';
 import { normalizarAjustes } from './prevision.js';
@@ -34,6 +35,8 @@ function validar(d, ahora) {
     rutas: rutasValidas(d.rutas),
     pantalla: PANTALLAS.includes(d.pantalla) ? d.pantalla : 'auto',
     aviso: d.aviso === true,
+    // La oficina y las fechas de la agenda (desde 0.58; las copias de antes no la traen).
+    agenda: d.agenda && typeof d.agenda === 'object' ? ajustesAgenda(d.agenda) : null,
   };
 }
 

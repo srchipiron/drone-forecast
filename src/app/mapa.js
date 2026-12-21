@@ -310,7 +310,10 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
   caja.tabIndex = 0;
   caja.setAttribute('role', 'application');
   caja.setAttribute('aria-roledescription', 'mapa');
-  caja.setAttribute('aria-label', 'Mapa. Flechas para moverlo, + y − para acercar o alejar.');
+  // La etiqueta de cada mapa (qué hace tocarlo), más cómo se usa con teclado.
+  // La original se guarda: el mismo hueco puede recibir otro mapa después.
+  caja.dataset.etiqueta ??= caja.getAttribute('aria-label') ?? 'Mapa';
+  caja.setAttribute('aria-label', `${caja.dataset.etiqueta}. Con el teclado: flechas para moverlo, + y − para acercar o alejar.`);
   caja.dataset.mapa = '';
   caja.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.altKey || e.metaKey || e.target !== caja) return;

@@ -35,6 +35,18 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.60.0 · 21-12-2026
+
+- **La oficina, guardada para siempre:** «Estoy en la oficina» la pone con
+  tu ubicación, o tócala en el mapa; cada vez te dice «Oficina guardada»
+  con sus coordenadas. La app pide además al navegador que no borre lo
+  guardado por su cuenta (Safari lo hace con las webs que no se abren en
+  unos días); instalada, tampoco. Y va en la copia de seguridad.
+- **Fijar un trabajo en la agenda:** cuando ya lo has hablado con el
+  cliente, «Fijar» lo deja en su día y la agenda organiza lo demás
+  alrededor. Si ese día el tiempo se pone feo, no lo mueve: te avisa
+  («ya no se puede volar ese día») para que lo hables o lo sueltes.
+
 ## 0.59.0 · 21-12-2026
 
 - **La oficina, en el mapa:** en Ajustes → Oficina se ve dónde está y,

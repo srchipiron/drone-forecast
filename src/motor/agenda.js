@@ -75,6 +75,14 @@ export function ajustesAgenda(a) {
     // En cuartos de hora («08:15»).
     laborables: Array.isArray(x.laborables) ? [...new Set(x.laborables.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : LABORABLES,
     salidaOficina: x.salidaOficina !== undefined && x.salidaOficina !== null && x.salidaOficina !== '' && Number.isFinite(o) && o >= SALIDA_LIMITES[0] && o <= SALIDA_LIMITES[1] ? Math.round(o * 4) / 4 : SALIDA_OFICINA,
+    // Los días fijados de cada trabajo (por su id): ya hablados con el cliente.
+    fijados: Object.fromEntries(
+      Object.entries(x.fijados && typeof x.fijados === 'object' && !Array.isArray(x.fijados) ? x.fijados : {})
+        .filter(([k, v]) => k.length <= 40 && Array.isArray(v))
+        .slice(0, 30)
+        .map(([k, v]) => [k, [...new Set(v.filter((c) => fecha(c)))].sort().slice(0, 10)])
+        .filter(([, v]) => v.length),
+    ),
   };
 }
 
@@ -105,14 +113,15 @@ function horasDelDia(t, p, clave, ahora) {
 // (llegar a las 12:10 y volar a las 12:15, no a las 13): la previsión es
 // por horas, así que cada hora que la franja toca tiene que valer.
 const CUARTO = 0.25;
-function franja(u, dia, desde, verde) {
+// modo: 'verde', 'volable' o 'cualquiera' (un día fijado: se va igual).
+function franja(u, dia, desde, modo) {
   const h = u.horas.get(dia);
   const n = u.trabajo.horasJornada;
   for (let s = Math.max(Math.ceil(desde / CUARTO - 1e-9) * CUARTO, u.trabajo.horaInicio); s + n <= u.trabajo.horaFin + 1e-9; s += CUARTO) {
     let vale = true;
     for (let i = Math.floor(s); i < Math.ceil(s + n - 1e-9) && vale; i++) {
       const x = h.porHora.get(i);
-      vale = Boolean(x) && (verde ? x.estado === 'ok' || x.estado === 'sin-prevision' : VOLABLE.has(x.estado));
+      vale = Boolean(x) && (modo === 'verde' ? x.estado === 'ok' || x.estado === 'sin-prevision' : modo === 'volable' ? VOLABLE.has(x.estado) : true);
     }
     if (vale) return s;
   }
@@ -143,8 +152,10 @@ function recorrer(orden, dia, base, jornadaMax, salidaMin) {
       const km = paradas.reduce((s, x) => s + x.km, 0) + (base ? kmViaje(pos, base) : 0);
       const ambar = paradas.filter((x) => x.estado === 'precaucion').length;
       const prov = paradas.filter((x) => x.estado === 'sin-prevision').length;
+      // Un día fijado con mal tiempo se va igual (cuesta como dos ámbar).
+      const malo = paradas.filter((x) => x.estado === 'no').length;
       // A igualdad, el día que acaba antes.
-      const coste = COSTE.dia + conduccion + COSTE.ambar * ambar + COSTE.provisional * prov + vuelta * 1e-4;
+      const coste = COSTE.dia + conduccion + COSTE.ambar * (ambar + 2 * malo) + COSTE.provisional * prov + vuelta * 1e-4;
       if (!mejor || coste < mejor.coste) mejor = { coste, paradas: paradas.map((x) => ({ ...x })), salida, vuelta, empieza, conduccion, km };
       return;
     }
@@ -155,14 +166,15 @@ function recorrer(orden, dia, base, jornadaMax, salidaMin) {
     // coche y el montaje. Sin oficina, desde que se empieza a montar allí.
     const desdes = [i === 0 ? salidaMin + viaje + MONTAJE : t + viaje + MONTAJE];
     const vistas = new Set();
-    for (const [desde, verde] of desdes.flatMap((d) => [[d, true], [d, false]])) {
-      const k = franja(u, dia, desde, verde);
+    const modos = u.fijado ? ['verde', 'volable', 'cualquiera'] : ['verde', 'volable'];
+    for (const [desde, modo] of desdes.flatMap((d) => modos.map((m) => [d, m]))) {
+      const k = franja(u, dia, desde, modo);
       if (k === null || vistas.has(k)) continue;
       vistas.add(k);
       const n = u.trabajo.horasJornada;
       const horas = [];
       for (let j = Math.floor(k); j < Math.ceil(k + n - 1e-9); j++) horas.push(u.horas.get(dia).porHora.get(j));
-      const estado = horas.some((x) => x.estado === 'precaucion') ? 'precaucion' : horas.some((x) => x.estado === 'sin-prevision') ? 'sin-prevision' : 'ok';
+      const estado = horas.some((x) => !VOLABLE.has(x.estado)) ? 'no' : horas.some((x) => x.estado === 'precaucion') ? 'precaucion' : horas.some((x) => x.estado === 'sin-prevision') ? 'sin-prevision' : 'ok';
       paradas.push({ u, inicio: k, fin: k + n, ms: horas[0].ms === null ? null : horas[0].ms + (k - Math.floor(k)) * 3600000, msHora: horas[0].ms, horasTocadas: horas.length, estado, motivos: [...new Set(horas.flatMap((x) => x.motivos))], viaje, km });
       paso(i + 1, k + n, u.lugar);
       paradas.pop();
@@ -202,7 +214,7 @@ function vecinoCercano(us, base) {
  * @returns {{dias: object[], sinSitio: object[], conduccion: number, km: number}}
  */
 export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
-  const { base, jornadaMax, salidaOficina, laborables } = ajustesAgenda(ajustes);
+  const { base, jornadaMax, salidaOficina, laborables, fijados } = ajustesAgenda(ajustes);
   const trabaja = new Set(laborables);
   // Hoy no se sale antes de ahora (la hora siguiente, por redondear).
   const salidaDe = (u, dia) => (dia === u.hoy ? Math.max(salidaOficina, u.horaAhora + 1) : salidaOficina);
@@ -220,6 +232,29 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
     const fin = [t.hasta, hasta ?? t.hasta].sort()[0];
     const enFechas = ini <= fin ? fechasEntre(ini, fin) : [];
     const dias = enFechas.filter((c) => trabaja.has(diaSemana(c)));
+    // Los días fijados (dentro del permiso y desde hoy) van sí o sí, aunque
+    // caigan fuera de la agenda o en un día que no se trabaja.
+    const fijos = (fijados[t.id] ?? []).filter((c) => c >= hoy && c >= t.desde && c <= t.hasta).slice(0, t.jornadas);
+    if (fijos.length) {
+      const resto = t.jornadas - fijos.length;
+      const libres = dias.filter((c) => !fijos.includes(c));
+      const todosDias = [...new Set([...fijos, ...libres])].sort();
+      const horas = new Map(todosDias.map((c) => [c, horasDelDia(t, p, c, ahora)]));
+      const ya = partesLocales(ahora, p.zona);
+      const base_ = { trabajo: t, lugar: { lat: t.lugar.lat, lon: t.lugar.lon }, horas, zona: p.zona, hoy: ya.clave, horaAhora: ya.hora };
+      fijos.forEach((c, i) => {
+        const u = { ...base_, id: `${t.id}#${i}`, dias: [c], fijado: true };
+        unidades.push(u);
+        grupos.push({ us: [u], seguidos: false, trabajo: t });
+      });
+      // Lo que quede sin fijar se reparte suelto por los demás días.
+      for (let i = 0; i < resto && libres.length; i++) {
+        const u = { ...base_, id: `${t.id}#${fijos.length + i}`, dias: libres };
+        unidades.push(u);
+        grupos.push({ us: [u], seguidos: false, trabajo: t });
+      }
+      continue;
+    }
     if (dias.length < (t.fraccionable || t.jornadas === 1 ? 1 : t.jornadas)) {
       sinSitio.push({ trabajo: t, jornadas: t.jornadas, porQue: ini > fin && t.hasta >= hoy ? 'fuera-de-fechas' : enFechas.length > dias.length ? 'sin-laborables' : 'sin-dias' });
       continue;
@@ -312,7 +347,7 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
     const lejos = solo && !g.us[0].dias.some((c) => recorrer([g.us[0]], c, base, jornadaMax, salidaDe(g.us[0], c)));
     const ya = sinSitio.find((x) => x.trabajo === g.trabajo);
     if (ya) ya.jornadas += g.us.length;
-    else sinSitio.push({ trabajo: g.trabajo, jornadas: g.us.length, porQue: lejos ? 'lejos' : 'tiempo' });
+    else sinSitio.push({ trabajo: g.trabajo, jornadas: g.us.length, porQue: g.us[0].fijado ? 'fijado-no-cabe' : lejos ? 'lejos' : 'tiempo' });
   }
 
   // Las jornadas de cada trabajo se numeran por fecha.
@@ -344,6 +379,7 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
         msHora: x.msHora,
         horasTocadas: x.horasTocadas,
         estado: x.estado,
+        fijado: Boolean(x.u.fijado),
         motivos: x.motivos,
         viaje: x.viaje,
         km: x.km,
@@ -385,7 +421,7 @@ export function duracionTexto(h) {
 }
 const fmtDia = new Intl.DateTimeFormat('es-ES', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fechaCorta = (clave) => fmtDia.format(new Date(`${clave}T12:00:00Z`));
-const ESTADO_TEXTO = { ok: 'buen tiempo', precaucion: 'con precaución', 'sin-prevision': 'aún sin previsión' };
+const ESTADO_TEXTO = { ok: 'buen tiempo', precaucion: 'con precaución', no: 'ya no se puede volar', 'sin-prevision': 'aún sin previsión' };
 
 /**
  * El instante de una hora local de un día de la agenda, sacado de una parada
@@ -462,4 +498,18 @@ export function recorridoDia(dia, ajustes) {
   const { base } = ajustesAgenda(ajustes);
   const paradas = dia.paradas.map((x) => ({ lat: x.trabajo.lugar.lat, lon: x.trabajo.lugar.lon }));
   return base ? [{ lat: base.lat, lon: base.lon }, ...paradas, { lat: base.lat, lon: base.lon }] : paradas;
+}
+
+/**
+ * Fija (o suelta) los días que la agenda da hoy a un trabajo: los ajustes
+ * nuevos. Fijar guarda todas sus jornadas en la agenda; soltar las quita.
+ */
+export function fijarTrabajo(ajustes, ag, trabajoId, fijar) {
+  const a = ajustesAgenda(ajustes);
+  const fijados = { ...a.fijados };
+  if (fijar) {
+    const dias = ag.dias.filter((d) => d.paradas.some((x) => x.trabajo.id === trabajoId)).map((d) => d.clave);
+    if (dias.length) fijados[trabajoId] = dias;
+  } else delete fijados[trabajoId];
+  return { ...a, fijados };
 }

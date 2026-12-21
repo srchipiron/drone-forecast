@@ -15,7 +15,7 @@ import { leerNovedades, novedadesDesde } from '../motor/novedades.js';
 import { crearCopia, favoritosValidos, leerCopia, lugarValido } from '../motor/copia.js';
 import { MARGEN_DIARIO, MAXIMO_PLANES, NOMBRE_ESTADO, anadirPlan, crearPlan, cuandoPlan, empeora, fasePlan, fijarAjustesPlanes, huecosPlan, icsPlan, planesValidos, puntosPlan, valorarPlan } from '../motor/planificado.js';
 import { construirPrevision, normalizarAjustes, resumenDias } from '../motor/prevision.js';
-import { ajustesAgenda, duracionTexto as duracion, horaReloj, icsAgenda, organizarAgenda, planesDeAgenda, recorridoDia, textoAgenda } from '../motor/agenda.js';
+import { ajustesAgenda, duracionTexto as duracion, fijarTrabajo, horaReloj, icsAgenda, organizarAgenda, planesDeAgenda, recorridoDia, textoAgenda } from '../motor/agenda.js';
 import { MAXIMO_TRABAJOS, TIPOS_TRABAJO, combinarPrevisiones, crearTrabajo, organizarTodos, planesDeTrabajo, trabajosValidos } from '../motor/trabajos.js';
 import { MAX_PUNTOS, centroDe, leerTraza, limpiarPuntos, longitudKm, puntosTiempo, zoomParaVer } from '../motor/traza.js';
 import { leerFicheroTraza } from './ficheros.js';
@@ -1630,6 +1630,7 @@ const POR_QUE_FUERA = {
   'fuera-de-fechas': () => 'su permiso no cae en las fechas de la agenda',
   'sin-dias': () => 'su permiso ya terminó o no le quedan días',
   'sin-datos': () => 'aún no ha llegado su previsión',
+  'fijado-no-cabe': () => 'su día fijado ya no cabe (pasó su horario o no da tiempo a llegar): suéltalo o cambia la fecha',
   'sin-laborables': () => 'sus fechas caen en días que no trabajáis (cámbialo en Ajustes → Oficina)',
 };
 
@@ -1679,9 +1680,12 @@ function pintarAgenda(lista, pps) {
       const ambar = d.paradas.some((x) => x.estado === 'precaucion');
       const paradas = d.paradas
         .map((x, i) => {
-          const est = x.estado === 'ok' ? 'Buen tiempo' : x.estado === 'precaucion' ? `Con precaución${x.motivos.length ? ` (${x.motivos.join(', ').toLowerCase()})` : ''}` : 'Aún sin previsión';
+          const est = x.estado === 'ok' ? 'Buen tiempo' : x.estado === 'precaucion' ? `Con precaución${x.motivos.length ? ` (${x.motivos.join(', ').toLowerCase()})` : ''}` : x.estado === 'no' ? 'Ya no se puede volar ese día: habla con el cliente o suéltalo' : 'Aún sin previsión';
+          const fijar = x.fijado
+            ? `<button type="button" class="enlace ag-fijado" data-fijar-trabajo="${esc(x.trabajo.id)}" data-fijar="0" aria-label="Soltar ${esc(x.trabajo.nombre)}: que la agenda pueda moverlo">📌 Fijado · soltar</button>`
+            : `<button type="button" class="enlace" data-fijar-trabajo="${esc(x.trabajo.id)}" data-fijar="1" aria-label="Fijar ${esc(x.trabajo.nombre)} en ${x.de > 1 ? 'sus días' : 'este día'}">Fijar</button>`;
           const coche = x.viaje ? `${duracion(x.viaje)} de coche ${i ? 'desde el anterior' : 'desde la base'}` : i ? 'al lado del anterior' : '';
-          return `<li class="ag-parada e-${esc(x.estado)}"><span class="ag-hora">${esc(horaReloj(x.inicio))}–${esc(horaReloj(x.fin))}</span> <strong>${esc(x.trabajo.nombre)}</strong>${x.trabajo.lugar.nombre ? ` <span class="nota">· ${esc(x.trabajo.lugar.nombre)}</span>` : ''}${x.de > 1 ? ` <span class="nota">jornada ${esc(x.jornada)} de ${esc(x.de)}</span>` : ''}<br><span class="ag-estado">${esc(est)}</span>${coche ? ` <span class="nota">· ${esc(coche)}</span>` : ''}</li>`;
+          return `<li class="ag-parada e-${esc(x.estado)}"><span class="ag-hora">${esc(horaReloj(x.inicio))}–${esc(horaReloj(x.fin))}</span> <strong>${esc(x.trabajo.nombre)}</strong>${x.trabajo.lugar.nombre ? ` <span class="nota">· ${esc(x.trabajo.lugar.nombre)}</span>` : ''}${x.de > 1 ? ` <span class="nota">jornada ${esc(x.jornada)} de ${esc(x.de)}</span>` : ''}<br><span class="ag-estado">${esc(est)}</span>${coche ? ` <span class="nota">· ${esc(coche)}</span>` : ''} ${fijar}</li>`;
         })
         .join('');
       const vuelta = a.base ? `vuelves sobre las ${horaReloj(d.vuelta)}` : `acabas sobre las ${horaReloj(d.vuelta)}`;
@@ -1785,6 +1789,32 @@ const NOMBRES_SIN_SITIO = new Set(['', 'Punto del mapa', 'Mi ubicación', 'Ubica
 const nombreOficina = (n) => (NOMBRES_SIN_SITIO.has(String(n ?? '').trim()) ? 'Oficina' : String(n).trim().slice(0, 60));
 
 let mapaOficina = null;
+// Guarda la oficina en este punto y lo dice. Pide además al navegador que
+// no borre lo guardado por su cuenta (Safari lo hace con las webs que no se
+// abren en unos días; instalada o con este permiso, no).
+function ponerOficina(p, como) {
+  const antes = agendaGuardada();
+  const ok = almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base: { nombre: antes.base?.nombre || 'Oficina', lat: p.lat, lon: p.lon } }));
+  navigator.storage?.persist?.().catch(() => {});
+  pintarOficina();
+  if (mapaOficina) mapaOficina.centrar(p.lat, p.lon);
+  $('#oficina-actual').textContent = ok
+    ? `Oficina guardada ${como} (${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}). ${textoOficina(agendaGuardada())}.`
+    : 'No se pudo guardar: el navegador no deja guardar datos (¿modo privado?).';
+}
+
+async function oficinaPorGps(b) {
+  if (!navigator.geolocation) return void ($('#oficina-actual').textContent = 'Este navegador no da la ubicación: toca la oficina en el mapa.');
+  b.classList.add('girando');
+  try {
+    const p = await pedirUbicacion(navigator.geolocation);
+    ponerOficina({ lat: p.coords.latitude, lon: p.coords.longitude }, `con tu ubicación (${textoPrecision(p.coords.accuracy)})`);
+  } catch (e) {
+    $('#oficina-actual').textContent = mensajeUbicacion(e);
+  } finally {
+    b.classList.remove('girando');
+  }
+}
 function pintarOficina() {
   const a = agendaGuardada();
   const ops = opcionesBase(a);
@@ -1808,10 +1838,7 @@ function pintarOficina() {
       z: 14,
       alMarcar: (p) => {
         mapaOficina.quitarMarca();
-        const antes = agendaGuardada();
-        almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base: { nombre: antes.base?.nombre || 'Oficina', lat: p.lat, lon: p.lon } }));
-        pintarOficina();
-        $('#oficina-actual').textContent = `Oficina puesta en el mapa (${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}). ${textoOficina(agendaGuardada())}.`;
+        ponerOficina(p, 'en el mapa');
       },
     });
   } else if (a.base) mapaOficina.centrar(a.base.lat, a.base.lon);
@@ -1835,7 +1862,17 @@ function guardarOficina(e) {
   const marcados = [...document.querySelectorAll('#of-dias input:checked')].map((c) => Number(c.value));
   const laborables = marcados.length ? marcados : antes.laborables;
   almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base, salidaOficina, laborables, jornadaMax: Number.isFinite(jornadaMax) ? jornadaMax : antes.jornadaMax }));
+  navigator.storage?.persist?.().catch(() => {});
   pintarOficina();
+}
+
+// Fijar un trabajo en los días que tiene hoy en la agenda (o soltarlo).
+function fijarEnAgenda(id, fijar) {
+  const { a, ag } = contexto();
+  almacen.guardarAgenda({ ...almacen.agenda(), ...fijarTrabajo(a, ag, id, fijar) });
+  const t = trabajosGuardados().find((x) => x.id === id);
+  $('#anuncio-agenda').textContent = fijar ? `«${t?.nombre ?? ''}» fijado: la agenda ya no lo mueve.` : `«${t?.nombre ?? ''}» suelto: la agenda lo vuelve a colocar en el mejor día.`;
+  pintarTrabajos();
 }
 
 function guardarAgenda(e) {
@@ -2957,6 +2994,8 @@ function enlazar() {
     else if (b.dataset.accion === 'agenda-cambiar') ((estado.agendaEditando = true), pintarTrabajos(), $('#ag-desde').focus());
     else if (b.dataset.accion === 'agenda-apuntar') apuntarAgenda();
     else if (b.dataset.accion === 'agenda-compartir') compartirAgenda(b);
+    else if (b.dataset.accion === 'oficina-gps') oficinaPorGps(b);
+    else if (b.dataset.fijarTrabajo) fijarEnAgenda(b.dataset.fijarTrabajo, b.dataset.fijar === '1');
     else if (b.dataset.accion === 'ir-oficina') (cambiarVista('ajustes'), $('#oficina').scrollIntoView({ block: 'start' }), $('#of-lugar').focus());
     else if (b.dataset.accion === 'agenda-calendario') agendaAlCalendario();
     else if (b.dataset.agendaMapa) {

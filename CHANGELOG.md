@@ -35,6 +35,15 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.55.0 · 21-12-2026
+
+- **Más fluida.** Cambiar de dron o de misión ya no repite el cálculo de
+  los satélites (lo más lento de la previsión): va más del doble de rápido.
+  Y el diario solo se dibuja cuando abres su pestaña.
+- **Con teclado o lector de pantalla, el foco ya no salta al principio**
+  al abrir una hora o marcar la lista de comprobación: se queda donde
+  estabas.
+
 ## 0.54.0 · 21-12-2026
 
 La previsión del viento, con los mejores modelos que hay:

@@ -1052,6 +1052,7 @@ function cambiarVista(v) {
   estado.vista = v;
   pintarVistas();
   if (v === 'trabajos') pintarTrabajos();
+  if (v === 'diario') pintarDiario();
   if (v === 'rutas') rutasUI.mirar();
   window.scrollTo(0, 0);
 }
@@ -1063,7 +1064,42 @@ function pintarVistas() {
   }
 }
 
+// El foco: repintar cambia el HTML y el botón que tenía el foco desaparece
+// (con lector de pantalla o teclado, vuelves al principio de la página). Se
+// apunta qué era (su id o sus data-*) y, tras pintar, se vuelve a él.
+function selector(el) {
+  if (el.id) return `#${CSS.escape(el.id)}`;
+  const datos = [...el.attributes].filter((a) => a.name.startsWith('data-'));
+  return datos.length ? `${el.tagName.toLowerCase()}${datos.map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join('')}` : null;
+}
+function claveFoco(el) {
+  if (!el || el === document.body || !(el instanceof HTMLElement)) return null;
+  const propio = selector(el);
+  if (propio) return propio;
+  // Sin id ni data-* (el botón de una fila de horas): el de su contenedor
+  // más cercano que los tenga, y dentro, el primero de su tipo.
+  for (let p = el.parentElement, n = 0; p && n < 4; p = p.parentElement, n++) {
+    const s = selector(p);
+    if (s) return `${s} ${el.tagName.toLowerCase()}`;
+  }
+  return null;
+}
+function conFoco(pintarlo) {
+  const clave = claveFoco(document.activeElement);
+  pintarlo();
+  devolverFoco(clave);
+}
+function devolverFoco(clave) {
+  if (!clave || (document.activeElement && document.activeElement !== document.body)) return;
+  const el = document.querySelector(clave);
+  if (el && !el.closest('[hidden]')) el.focus({ preventScroll: true });
+}
+
 function pintar() {
+  conFoco(pintarTodo);
+}
+
+function pintarTodo() {
   const nombre = estado.lugar ? estado.lugar.nombre : 'Elegir lugar';
   $('#nombre-lugar').textContent = nombre;
   $('#btn-recargar').classList.toggle('girando', estado.cargando);
@@ -1130,6 +1166,8 @@ function fecha(ms) {
 }
 
 function pintarDiario() {
+  // Oculto no se pinta (lee y valida todo el diario): al abrir la pestaña, sí.
+  if (estado.vista !== 'diario') return;
   const diario = diarioValido(almacen.diario());
   $('#diario-cuenta').textContent = diario.length ? `(${diario.length})` : '';
   if (!diario.length) {
@@ -2665,7 +2703,7 @@ function enlazar() {
     if (e.target.checked) hechos.add(Number(i));
     else hechos.delete(Number(i));
     almacen.guardarChecklist({ dia: hoy, hechos: [...hechos] });
-    pintarChecklist();
+    conFoco(pintarChecklist);
   });
   $('#form-vuelo').addEventListener('submit', guardarVuelo);
   $('#form-plan').addEventListener('submit', guardarPlan);

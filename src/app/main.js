@@ -268,6 +268,12 @@ function aplicarUso() {
   document.documentElement.dataset.uso = uso;
   ESTADOS = uso === 'moto' ? ESTADOS_MOTO : ESTADOS_DRON;
   document.title = uso === 'moto' ? 'Moto Forecast' : 'Drone Forecast';
+  // Los atajos de las pestañas (1, 2, 3…) van con las que se ven en este uso.
+  let n = 0;
+  for (const b of document.querySelectorAll('.pestanas [role="tab"]')) {
+    if (b.dataset.solo && b.dataset.solo !== uso) b.removeAttribute('aria-keyshortcuts');
+    else b.setAttribute('aria-keyshortcuts', String(++n));
+  }
   // Instalada desde el modo moto, la app es «Moto Forecast», con su icono
   // y su color (manifest-moto.webmanifest abre siempre en moto).
   $('link[rel="manifest"]')?.setAttribute('href', uso === 'moto' ? 'manifest-moto.webmanifest' : 'manifest.webmanifest');
@@ -825,7 +831,7 @@ function pintarHoras(p) {
       <h2>Hora a hora · <span class="dia-tabla">${esc(etiquetaDia(dia.clave, k))}</span></h2>
       <button type="button" class="icono" data-dia-paso="1" aria-label="Día siguiente"${k === p.dias.length - 1 ? ' disabled' : ''}>›</button>
     </div>
-    <p class="nota unidades-horas">Viento a ${esc(p.ajustes.altitud)} m en ${esc(partesViento(0, u)[1])}. Desliza a los lados para cambiar de día.</p>
+    <p class="nota unidades-horas">Viento a ${esc(p.ajustes.altitud)} m en ${esc(partesViento(0, u)[1])}. <span class="solo-tactil">Desliza a los lados para cambiar de día.</span><span class="solo-raton">Con las flechas ← → del teclado cambias de día.</span></p>
     <div class="tabla-horas-marco">
       <table class="tabla-horas">
         <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${columnas().map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
@@ -2543,6 +2549,41 @@ function usarPuntoMapa() {
   $('#dlg-lugar').close();
 }
 
+// Atajos de teclado (en el ordenador): 1-5, las pestañas; ← →, el día
+// anterior o siguiente en la previsión; L o /, cambiar de lugar; R,
+// actualizar. Nunca mientras se escribe, con un diálogo abierto o con
+// Ctrl/Alt/Cmd (los atajos del navegador siguen siendo suyos).
+function teclaAtajo(e, { escribiendo, dialogo }) {
+  if (e.ctrlKey || e.altKey || e.metaKey || escribiendo || dialogo) return null;
+  if (/^[1-5]$/.test(e.key)) return { pestana: Number(e.key) - 1 };
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return { dia: e.key === 'ArrowLeft' ? -1 : 1 };
+  if (e.key === 'l' || e.key === 'L' || e.key === '/') return { lugar: true };
+  if (e.key === 'r' || e.key === 'R') return { recargar: true };
+  return null;
+}
+
+function atajo(e) {
+  const el = e.target;
+  const escribiendo = el instanceof HTMLElement && (el.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName));
+  const a = teclaAtajo(e, { escribiendo, dialogo: Boolean(document.querySelector('dialog[open]')) });
+  if (!a) return;
+  if ('pestana' in a) {
+    const pestanas = [...document.querySelectorAll('.pestanas [role="tab"]')].filter((b) => b.offsetParent !== null);
+    const b = pestanas[a.pestana];
+    if (!b) return;
+    b.click();
+    b.focus();
+  } else if ('dia' in a) {
+    // Las flechas solo mueven el día en la previsión y sin el foco en un
+    // control que las use (la tabla con barra de desplazamiento, un deslizador).
+    if (estado.vista !== 'prevision' || (el instanceof HTMLElement && el.closest('[role="slider"], input'))) return;
+    cambiarDia(a.dia);
+  } else if (a.lugar) abrirLugar();
+  else if (a.recargar) recargarTodo();
+  else return;
+  e.preventDefault();
+}
+
 function abrirLugar() {
   pintarFavoritos();
   cargarResumenFavoritos();
@@ -2569,6 +2610,7 @@ function enlazar() {
     estado.fallo = `Promesa: ${e.reason?.message ?? e.reason}`;
   });
   $('#btn-recargar').addEventListener('click', recargarTodo);
+  document.addEventListener('keydown', atajo);
   document.querySelectorAll('.modo [data-modo]').forEach((b) => b.addEventListener('click', () => cambiarAjustes({ modo: b.dataset.modo })));
   $('#sel-dron').addEventListener('change', (e) => cambiarAjustes({ dron: e.target.value }));
   $('#sel-mision').addEventListener('change', (e) => cambiarAjustes({ mision: e.target.value }));

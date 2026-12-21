@@ -88,3 +88,26 @@ export function rutaAnillos(anillos, cx, cy, z, ancho, alto, cerrar = true) {
   }
   return partes.join('');
 }
+
+/**
+ * El centro tras pasar del zoom z al nz sin que se mueva el punto que está a
+ * (dx, dy) píxeles del centro: el que hay bajo el ratón o entre los dedos.
+ * Es como acercan los mapas de siempre; acercar al centro obliga a arrastrar
+ * después lo que se quería ver.
+ */
+export function centroTrasZoom(c, z, nz, dx = 0, dy = 0) {
+  const f = 2 ** (nz - z);
+  return { x: (c.x + dx / TAM) * f - dx / TAM, y: (c.y + dy / TAM) * f - dy / TAM };
+}
+
+/**
+ * Pasos de zoom que piden los giros de la rueda acumulados (en píxeles;
+ * positivo, alejar). Un paso cada 100 px: lo que da un clic de la rueda de un
+ * ratón normal (100 en Chrome y Firefox); los paneles táctiles mandan muchos
+ * deltas pequeños, que así se suman hasta un paso en vez de dispararse.
+ */
+export const PX_POR_PASO = 100;
+export function pasosRueda(acumulado) {
+  const pasos = Math.trunc(acumulado / PX_POR_PASO);
+  return { pasos: -pasos, resto: acumulado - pasos * PX_POR_PASO };
+}

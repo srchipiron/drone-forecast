@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TAM, aLatLon, aTesela, ampliarCaja, cajaDentro, cajaVisible, puntoEnPixel, rutaAnillos, teselasVisibles } from '../src/motor/mapa.js';
+import { TAM, aLatLon, centroTrasZoom, pasosRueda, aTesela, ampliarCaja, cajaDentro, cajaVisible, puntoEnPixel, rutaAnillos, teselasVisibles } from '../src/motor/mapa.js';
 
 const casi = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= tol, `${msg}: ${a} frente a ${b}`);
 
@@ -76,4 +76,24 @@ test('mapa: los anillos pasan a una ruta SVG en los mismos píxeles que las tese
   // Norte arriba: la latitud mayor tiene la y menor.
   assert.ok(pts[2][1] < pts[0][1]);
   assert.equal(rutaAnillos([], c.x, c.y, 14, 400, 300), '');
+});
+
+test('mapa: acercar con la rueda deja quieto el punto bajo el ratón', () => {
+  const c = aTesela(36.83, -2.46, 12);
+  const [ancho, alto, px, py] = [400, 200, 350, 30];
+  const antes = puntoEnPixel(c.x, c.y, 12, ancho, alto, px, py);
+  for (const nz of [13, 11, 15]) {
+    const n = centroTrasZoom(c, 12, nz, px - ancho / 2, py - alto / 2);
+    const despues = puntoEnPixel(n.x, n.y, nz, ancho, alto, px, py);
+    casi(despues.lat, antes.lat, 1e-9, `lat a z${nz}`);
+    casi(despues.lon, antes.lon, 1e-9, `lon a z${nz}`);
+  }
+  const centro = centroTrasZoom(c, 12, 13);
+  casi(centro.x, c.x * 2, 1e-9, 'sin desplazamiento, al centro de siempre');
+});
+
+test('mapa: la rueda suma giros pequeños hasta un paso', () => {
+  assert.deepEqual(pasosRueda(-100), { pasos: 1, resto: 0 }, 'girar hacia delante acerca');
+  assert.deepEqual(pasosRueda(250), { pasos: -2, resto: 50 });
+  assert.deepEqual(pasosRueda(-30), { pasos: 0, resto: -30 }, 'un panel táctil no salta con un roce');
 });

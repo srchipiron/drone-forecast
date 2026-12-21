@@ -35,6 +35,19 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.56.0 · 21-12-2026
+
+- **En el ordenador, a pantalla completa.** Las pestañas pasan a una
+  columna a la izquierda y la previsión se ve en dos columnas: el veredicto
+  de ahora a un lado; la semana (en una sola fila) y la tabla de horas al
+  otro, sin bajar.
+- **Atajos de teclado:** 1–5 cambian de pestaña, ← → de día, L (o /)
+  abre el lugar y R actualiza. Con ratón, las horas y los días se resaltan
+  al pasar por encima.
+- **El mapa, como un mapa:** la rueda del ratón acerca y aleja hacia
+  donde apuntas, el doble clic acerca, dos dedos también en el móvil, y con
+  el foco en el mapa las flechas lo mueven y + / − acercan.
+
 ## 0.55.0 · 21-12-2026
 
 - **Más fluida.** Cambiar de dron o de misión ya no repite el cálculo de

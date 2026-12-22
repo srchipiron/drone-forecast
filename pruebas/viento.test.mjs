@@ -60,9 +60,19 @@ test('perfil: por debajo de 10 m va al final y estimado; sin niveles no inventa'
 });
 
 test('consenso: media de los modelos; con cinco o más, sin el más alto ni el más bajo', () => {
-  assert.deepEqual(mezclaViento({ a: 4, b: 5, c: 6 }), { valor: 5, n: 3, recortada: false });
+  const da = (valores, esperado, resto, horas) => {
+    const { valor, ...r } = mezclaViento(valores, horas);
+    assert.ok(Math.abs(valor - esperado) < 1e-9, `${valor}, no ${esperado}`);
+    assert.deepEqual(r, resto);
+  };
+  // La media y un 10 % más: los modelos se quedan cortos.
+  da({ a: 4, b: 5, c: 6 }, 5.5, { n: 3, recortada: false, fino: false });
   // Un modelo que se va (20) no arrastra a los demás; tampoco el más flojo.
-  assert.deepEqual(mezclaViento({ a: 2, b: 5, c: 6, d: 7, e: 20 }), { valor: 6, n: 5, recortada: true });
+  da({ a: 2, b: 5, c: 6, d: 7, e: 20 }, 6.6, { n: 5, recortada: true, fino: false });
+  // Météo-France pesa el 40 % las primeras 48 h; después, como los demás.
+  const mf = { a: 2, b: 5, c: 6, d: 7, meteofrance_seamless: 11 };
+  da(mf, (6 * 0.6 + 11 * 0.4) * 1.1, { n: 5, recortada: true, fino: true }, 48);
+  da(mf, 6.6, { n: 5, recortada: true, fino: false }, 49);
   assert.equal(mezclaViento({ a: 4, b: 5 }), null, 'con dos no hay mezcla');
   assert.equal(mezclaViento({ a: 4, b: null, c: -1, d: NaN, e: 6 }), null, 'lo que no es un viento no cuenta');
   assert.equal(mezclaViento(undefined), null);

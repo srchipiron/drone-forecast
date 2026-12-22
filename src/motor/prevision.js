@@ -5,7 +5,7 @@
 import { eventosSol, posicionSol } from './astro.js';
 import { DRONES, SUCESORES, dronPorId, idDron } from './drones.js';
 import { escenariosEnAltura } from './conjunto.js';
-import { pesoObservacion } from './metar.js';
+import { frescuraObservacion, pesoDistancia, pesoObservacion } from './metar.js';
 import { kpEn } from './kp.js';
 import { factorRelieve } from './relieve.js';
 import { techoNubes, zonaValida } from './meteo.js';
@@ -133,11 +133,15 @@ function sumaPrevia(horas, k, n) {
 // La racha a 10 m cuando se corrige el viento. Si la mezcla de modelos lo
 // sube, la racha del principal sube lo mismo (si no, quedaría por debajo del
 // viento medio); si lo baja, se deja, que es lo prudente. La corrección del
-// METAR la mueve en los dos sentidos: es una medida. Y en el tramo del METAR
-// no baja de la racha medida.
+// METAR la mueve en los dos sentidos: es una medida. Y en el tramo del METAR,
+// si la racha medida es mayor, sube hacia ella: del todo en el aeropuerto,
+// menos cuanto más lejos.
 function rachaCorregida(h, mezcla, ajuste, obs) {
   let r = Number.isFinite(h.racha10) ? Math.max(0, h.racha10 + Math.max(0, mezcla || 0) + ajuste) : h.racha10;
-  if (ajuste && Number.isFinite(obs.racha) && obs.ms >= h.ms - 3600000 && obs.ms < h.ms + 3600000) r = Math.max(Number.isFinite(r) ? r : 0, obs.racha);
+  if (ajuste && Number.isFinite(obs.racha) && obs.ms >= h.ms - 3600000 && obs.ms < h.ms + 3600000) {
+    const base = Number.isFinite(r) ? r : 0;
+    r = base + Math.max(0, obs.racha - base) * pesoDistancia(obs.estacion?.km);
+  }
   return r;
 }
 
@@ -181,7 +185,7 @@ export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map
     // solo: el perfil vertical es el del principal, el viento de abajo, el de
     // la mezcla. Sin bastantes modelos (en moto no se piden), el principal.
     const cons = consenso.get(original.ms);
-    const mezcla = mezclaViento(cons?.valores);
+    const mezcla = mezclaViento(cons?.valores, (original.ms - ahora) / 3600000);
     // Y lo que mide ahora el aeropuerto cercano (metar.js): su diferencia con
     // los modelos se suma, cada vez menos, a las próximas horas.
     const peso = moto ? 0 : pesoObservacion(observacion, original.ms);
@@ -191,8 +195,7 @@ export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map
       ? {
           ...original,
           niveles: nivelesConMezcla(original.niveles, Number.isFinite(v10) ? Math.max(0, v10) : null),
-          // La racha se mueve con el viento; y en la hora del METAR, nunca
-          // por debajo de la racha medida.
+          // La racha se mueve con el viento, y hacia la medida en el METAR.
           racha10: rachaCorregida(original, mezcla ? mezcla.valor - original.niveles[10] : 0, ajuste, observacion),
         }
       : original;
@@ -202,7 +205,7 @@ export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map
       ...base,
       // La mezcla y, para enseñarlo al lado, lo que decía el principal solo.
       mezcla: mezcla && { ...mezcla, principal10: original.niveles[10] },
-      observado: ajuste ? { ...observacion, peso, ajuste, edadMin: Math.round((ahora - observacion.ms) / 60000) } : null,
+      observado: ajuste ? { ...observacion, peso, frescura: frescuraObservacion(observacion, original.ms), ajuste, edadMin: Math.round((ahora - observacion.ms) / 60000) } : null,
       viento10: base.niveles[10],
       vientoAlt: viento.valor,
       estimado: viento.estimado,

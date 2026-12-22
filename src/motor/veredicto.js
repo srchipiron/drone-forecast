@@ -41,7 +41,8 @@ function textoMezcla(m, u) {
   if (!m) return '';
   const como = m.recortada ? `media de ${m.n} modelos sin el más alto ni el más bajo` : `media de ${m.n} modelos`;
   const aparte = Number.isFinite(m.principal10) && Math.abs(m.principal10 - m.valor) >= 0.5 ? `; el principal solo daba ${fmtViento(m.principal10, u)}` : '';
-  return ` · a 10 m, ${fmtViento(m.valor, u)} (${como}${aparte})`;
+  const fino = m.fino ? ', con más peso a Météo-France, el que más acierta aquí' : '';
+  return ` · a 10 m, ${fmtViento(m.valor, u)} (${como}${fino}, y un 10 % más porque suelen quedarse cortos${aparte})`;
 }
 
 // El rojo sale de la previsión principal (la que mejor acierta en el sitio):
@@ -301,14 +302,14 @@ function fObservado(h, ctx) {
   const o = h.observado;
   if (!o) return null;
   const u = ctx.ajustes.unidades;
-  const corto = o.diferencia >= SE_QUEDA_CORTO && o.peso >= 0.5;
+  const corto = o.diferencia >= SE_QUEDA_CORTO && o.frescura >= 0.5;
   const signo = o.ajuste >= 0 ? '+' : '−';
   return factor(
     'observado',
     `Medido en ${o.estacion.nombre}`,
     corto ? 'precaucion' : 'ok',
     `${fmtViento(o.viento, u)}${Number.isFinite(o.racha) ? ` (rachas ${fmtViento(o.racha, u)})` : ''}`,
-    `${o.estacion.icao}, a ${Math.round(o.estacion.km)} km, hace ${o.edadMin} min: los modelos daban allí ${fmtViento(o.modelo10, u)}. ${
+    `${o.estacion.icao}, a ${Math.round(o.estacion.km)} km, hace ${o.edadMin} min: la previsión daba allí ${fmtViento(o.modelo10, u)}. ${
       corto ? 'Sopla bastante más de lo previsto: fíate menos de la previsión de las próximas horas. ' : ''
     }Esta hora va corregida ${signo}${fmtViento(Math.abs(o.ajuste), u)} a 10 m (${Math.round(o.peso * 100)} % de la diferencia)`,
   );

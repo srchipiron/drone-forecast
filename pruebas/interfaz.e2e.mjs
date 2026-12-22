@@ -107,6 +107,9 @@ try {
     return { elevation: 650, hourly };
   };
   const pedidasMeteo = [];
+  // Lo que dan los modelos del acuerdo: con el 10 % que suma la app
+  // (SE_QUEDAN_CORTOS), sale el viento de la previsión principal.
+  const vientoModelos = () => meteo().hourly.wind_speed_10m.map((v) => v / 1.1);
   await page.route('https://api.open-meteo.com/**', (r) => {
     const u = r.request().url();
     // El relieve: llano (la previsión de siempre, sin corregir).
@@ -125,7 +128,7 @@ try {
         return m;
       }) });
     if (lats.length > 1) return r.fulfill({ json: lats.map((_, i) => ({ hourly: { time: meteo().hourly.time, cloud_cover_low: meteo().hourly.time.map(() => (i % 2 ? 90 : 10)), cloud_cover_mid: meteo().hourly.time.map(() => 30), cloud_cover_high: meteo().hourly.time.map(() => 60) } })) });
-    return r.fulfill({ json: u.includes('models=') ? { hourly: { time: meteo().hourly.time, wind_speed_10m_gfs_seamless: meteo().hourly.wind_speed_10m, wind_speed_10m_icon_seamless: meteo().hourly.wind_speed_10m } } : meteo() });
+    return r.fulfill({ json: u.includes('models=') ? { hourly: { time: meteo().hourly.time, wind_speed_10m_gfs_seamless: vientoModelos(), wind_speed_10m_icon_seamless: vientoModelos() } } : meteo() });
   });
   // Los 40 escenarios de ICON: el mismo viento que la principal, salvo uno de
   // cada cuatro, a 30 m/s a partir de mañana (25 % de pasar el límite).
@@ -140,6 +143,7 @@ try {
       hourly[`wind_speed_10m${suf}`] = m.hourly.wind_speed_10m.map((v, k) => (i % 4 === 3 && m.hourly.time[k] * 1000 > mananaMs ? 30 : v));
       hourly[`wind_gusts_10m${suf}`] = m.hourly.wind_gusts_10m;
     }
+    if (r.request().url().includes('weathernext3')) hourly.wind_speed_10m = vientoModelos();
     return r.fulfill({ json: { hourly } });
   });
   // ENAIRE: la respuesta real de Getafe (capa aeronáutica), con un <script> metido en un nombre.
@@ -1415,11 +1419,11 @@ try {
     const fila = pM.locator('#ahora [data-factor="observado"]');
     await fila.waitFor({ timeout: 10000 });
     assert.match(await fila.textContent(), /Medido en Getafe/);
-    assert.match(await fila.textContent(), /LEGT, a \d+ km, hace \d+ min: los modelos daban allí 7 km\/h/);
+    assert.match(await fila.textContent(), /LEGT, a \d+ km, hace \d+ min: la previsión daba allí 8 km\/h/);
     assert.match(await fila.textContent(), /Sopla bastante más de lo previsto/);
     await pM.locator('[data-vista="ajustes"]').click();
     await pM.getByRole('button', { name: 'Diagnóstico' }).click();
-    assert.match(await pM.inputValue('#txt-diagnostico'), /METAR LEGT: proxy bloqueada · iem ok · metno bloqueada · awc bloqueada · medido 8\.2 m\/s hace \d+ min, modelos 2\.0 → \+6\.2 m\/s/);
+    assert.match(await pM.inputValue('#txt-diagnostico'), /METAR LEGT: proxy bloqueada · iem ok · metno bloqueada · awc bloqueada · medido 8\.2 m\/s hace \d+ min, modelos 2\.2 → \+6\.0 m\/s/);
     await ctxM.close();
   }
 

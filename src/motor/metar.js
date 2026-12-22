@@ -80,8 +80,7 @@ export const ESTACIONES = [
   ['GEML', 'Melilla', 35.28, -2.956, 47],
 ].map(([icao, nombre, lat, lon, altitud]) => ({ icao, nombre, lat, lon, altitud }));
 
-// Los límites de abajo son criterio propio, prudente y sin calibrar con
-// observaciones: si los datos dicen otra cosa, se cambian.
+// El radio, el desnivel y la vigencia son criterio propio, prudente.
 // Un viento medido dice poco a decenas de km o en otro piso del relieve (por
 // encima o por debajo de una inversión): 30 km y 300 m de desnivel.
 export const RADIO_KM = 30;
@@ -91,11 +90,22 @@ export const DESNIVEL_MAX = 300;
 export const VIGENCIA = 90 * 60000;
 // Cuánto dura la corrección: se va con una exponencial de 3 h (en 3 h queda
 // el 37 %, en 6 h el 14 %, a las 12 h nada). El error de un modelo en un sitio
-// se parece a sí mismo unas pocas horas, no un día entero.
+// se parece a sí mismo unas pocas horas, no un día entero (medido con un año de
+// METAR: a 1 h queda el 0,70 y a 2 h el 0,59; esta curva da 0,72 y 0,51).
 export const TAU_H = 3;
 export const HORAS_MAX = 12;
+// Cuánto vale la diferencia lejos del aeropuerto. Medido con un año de METAR
+// en las cuatro parejas de aeropuertos de Madrid a menos de 30 km (10, 23 y 26):
+// lo mejor es sumar el 25 %; sumarla entera EMPEORA la previsión (el error
+// pasa de 0,87 a 1,06 m/s). En el propio aeropuerto sí vale entera. Entre 0 y
+// 10 km no hay parejas con que medirlo: se baja en línea recta.
+export const PESO_LEJOS = 0.25;
+export const KM_LEJOS = 10;
+export const pesoDistancia = (km) => (Number.isFinite(km) ? Math.max(PESO_LEJOS, 1 - ((1 - PESO_LEJOS) * Math.max(0, km)) / KM_LEJOS) : PESO_LEJOS);
 // 3 m/s (11 km/h) más de lo que daban los modelos: cerca de un tercio del
-// límite de un dron pequeño. Merece un aviso aunque la corrección ya lo sume.
+// límite de un dron pequeño. Merece un aviso aunque la
+// corrección ya sume algo: cuando pasa, la probabilidad de que en un sitio a
+// menos de 30 km también sople 2 m/s más de lo previsto sube del 2 al 24 %.
 export const SE_QUEDA_CORTO = 3;
 
 export function distanciaKm(a, b) {
@@ -279,8 +289,8 @@ export function observacion({ estacion, ob, modelo10, fuente }, ahora) {
   return { estacion, ...ob, modelo10, diferencia: ob.viento - modelo10, fuente: fuente ?? null };
 }
 
-/** Cuánto de la diferencia se suma a la hora que empieza en ms (de 1 a 0). */
-export function pesoObservacion(obs, ms) {
+/** Lo reciente que es la medida para la hora que empieza en ms (de 1 a 0). */
+export function frescuraObservacion(obs, ms) {
   // Las horas que ya habían acabado al salir el METAR no se tocan.
   if (!obs || ms + HORA <= obs.ms) return 0;
   // Desde el METAR hasta el principio del tramo: el de ahora, entero.
@@ -288,3 +298,6 @@ export function pesoObservacion(obs, ms) {
   if (horas > HORAS_MAX) return 0;
   return Math.exp(-horas / TAU_H);
 }
+
+/** Cuánto de la diferencia se suma a esa hora: lo reciente por lo cercano. */
+export const pesoObservacion = (obs, ms) => frescuraObservacion(obs, ms) * pesoDistancia(obs?.estacion?.km);

@@ -196,7 +196,7 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   const d = leerDescarga({ meteo: respuestaOpenMeteo(), metar: m }, { lat: 40.3, lon: -3.73 });
   assert.equal(d.observacion.estacion.icao, 'LEGT');
   assert.ok(Math.abs(d.observacion.viento - 14 * 0.514444) < 1e-9);
-  assert.equal(d.observacion.modelo10, 4, 'la media de los tres modelos allí');
+  assert.ok(Math.abs(d.observacion.modelo10 - 4.4) < 1e-9, 'la media de los tres modelos allí (4) y un 10 %');
   assert.deepEqual(d.metar, { icao: 'LEGT', intentos: m.intentos, fuente: 'awc' });
   // Si ninguna deja (CORS), se dice y no pasa nada.
   respuestas = { 'past_days=1': [200, modelos] };
@@ -247,7 +247,7 @@ test('planes y favoritos: con el acuerdo entre modelos y el relieve dentro, como
   // El principal ve 3 m/s; cuatro de cinco modelos, 9: no se avisa de una ventana verde.
   assert.equal(ventanasManana([{ lugar, meteo }], { ajustes: {}, ahora: AHORA }).length, 0);
   const p = construirPrevision({ meteo, lugar, ajustes: {}, ahora: AHORA });
-  assert.equal(p.actual.viento10, 9);
+  assert.ok(Math.abs(p.actual.viento10 - 9.9) < 1e-9, 'el 9 de los modelos y un 10 %');
   assert.ok(p.relieve.factor > 1.1, 'y en lo alto del cerro, con su aceleración');
   // En moto no se piden (son datos móviles) y el relieve ya visto no se repite.
   pedidas.length = 0;

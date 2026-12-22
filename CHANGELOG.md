@@ -35,6 +35,23 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.62.0 · 22-12-2026
+
+El viento, contrastado con un año de medidas reales de 40 aeropuertos de
+España y alrededores. Verás algo más de viento que antes, y algún verde
+pasará a ámbar o a rojo: es a propósito.
+
+- **La previsión se quedaba corta.** Los modelos dan en torno a un 10 % menos
+  viento del que se mide, y ahora se suma.
+- **Météo-France pesa más** las primeras 48 horas: es el que mejor ve el
+  viento en España.
+- **Resultado:** de las horas con 29 km/h o más, antes se veían venir una de
+  cada tres; ahora, casi seis de cada diez. A cambio, hay más avisos que
+  luego no se cumplen: uno de cada cinco, antes uno de cada diez.
+- **Corregido: el viento medido en el aeropuerto (METAR) pesaba demasiado.** A
+  más de 10 km, sumar toda la diferencia empeoraba la previsión. Ahora cuenta
+  la cuarta parte, y si sopla bastante más de lo previsto te avisa igual.
+
 ## 0.61.1 · 22-12-2026
 
 - **Al abrir la app tras unas horas, la previsión nueva sale antes:** se

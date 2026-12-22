@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ESTACIONES, HORAS_MAX, TAU_H, VIGENCIA, estacionesCercanas, leerMetar, leerTextoMetar, modeloEnEstacion, observacion, pesoObservacion, recortarModelo } from '../src/motor/metar.js';
+import { ESTACIONES, HORAS_MAX, TAU_H, VIGENCIA, estacionesCercanas, leerMetar, leerTextoMetar, modeloEnEstacion, observacion, pesoDistancia, pesoObservacion, recortarModelo } from '../src/motor/metar.js';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
 import { AHORA, LUGAR, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
@@ -68,13 +68,13 @@ test('METAR: la estación más cercana, a menos de 30 km y sin mucho desnivel', 
 test('METAR: lo que daban los modelos en el aeropuerto a la hora del METAR', () => {
   const t0 = Date.parse('2026-06-21T07:00:00Z') / 1000;
   const json = { hourly: { time: [t0, t0 + 3600, t0 + 7200], wind_speed_10m_a: [2, 4, 9], wind_speed_10m_b: [3, 5, 9], wind_speed_10m_c: [4, 6, 9], wind_gusts_10m_a: [9, 9, 9] } };
-  // A las 07:30: a 3, b 4, c 5 → media 4.
-  assert.equal(modeloEnEstacion(json, Date.parse('2026-06-21T07:30:00Z')), 4);
+  // A las 07:30: a 3, b 4, c 5 → media 4, y un 10 %.
+  assert.ok(Math.abs(modeloEnEstacion(json, Date.parse('2026-06-21T07:30:00Z')) - 4.4) < 1e-9);
   // Recortado a las dos horas que hacen falta, da lo mismo.
   const corto = recortarModelo(json, Date.parse('2026-06-21T07:30:00Z'));
   assert.deepEqual(Object.keys(corto.hourly), ['time', 'wind_speed_10m_a', 'wind_speed_10m_b', 'wind_speed_10m_c']);
   assert.equal(corto.hourly.time.length, 2);
-  assert.equal(modeloEnEstacion(corto, Date.parse('2026-06-21T07:30:00Z')), 4);
+  assert.ok(Math.abs(modeloEnEstacion(corto, Date.parse('2026-06-21T07:30:00Z')) - 4.4) < 1e-9);
   assert.equal(recortarModelo(json, Date.parse('2026-06-21T12:00:00Z')), null);
   assert.equal(modeloEnEstacion(json, Date.parse('2026-06-21T12:00:00Z')), null, 'fuera de la previsión');
   assert.equal(modeloEnEstacion({ hourly: { time: [t0, t0 + 3600], wind_speed_10m_a: [1, 2] } }, t0 * 1000), null, 'con un modelo no hay mezcla');
@@ -82,7 +82,7 @@ test('METAR: lo que daban los modelos en el aeropuerto a la hora del METAR', () 
 });
 
 test('METAR: la corrección pesa entera ahora, se va en unas horas y caduca', () => {
-  const est = { icao: 'LEGT', nombre: 'Getafe', km: 1 };
+  const est = { icao: 'LEGT', nombre: 'Getafe', km: 0 };
   const ob = { ms: Date.parse('2026-06-21T08:00:00Z'), viento: 9, racha: 14, dir: 240, raw: RAW };
   const o = observacion({ estacion: est, ob, modelo10: 3, fuente: 'iem' }, AHORA);
   assert.equal(o.diferencia, 6);
@@ -95,7 +95,7 @@ test('METAR: la corrección pesa entera ahora, se va en unas horas y caduca', ()
 
 test('METAR en la previsión: corrige el viento de las próximas horas y lo dice', () => {
   const meteo = leerPrevision(respuestaOpenMeteo({ viento: 3, racha: 5 }));
-  const est = { icao: 'LEGT', nombre: 'Getafe', km: 1.2, altitud: 620 };
+  const est = { icao: 'LEGT', nombre: 'Getafe', km: 0, altitud: 620 };
   const ob = { ms: Date.parse('2026-06-21T08:00:00Z'), viento: 9, racha: 14, dir: 240, raw: RAW };
   const obs = observacion({ estacion: est, ob, modelo10: 3, fuente: 'iem' }, AHORA);
   const p = construirPrevision({ meteo, observacion: obs, lugar: LUGAR, ajustes: { dron: 'mini4pro' }, ahora: AHORA });
@@ -108,7 +108,7 @@ test('METAR en la previsión: corrige el viento de las próximas horas y lo dice
   const f = h.factores.find((x) => x.id === 'observado');
   assert.equal(f.estado, 'precaucion', 'mide 6 m/s más: los modelos se quedan cortos');
   assert.match(f.nombre, /Getafe/);
-  assert.match(f.detalle, /LEGT, a 1 km, hace 30 min: los modelos daban allí 11 km\/h/);
+  assert.match(f.detalle, /LEGT, a 0 km, hace 30 min: la previsión daba allí 11 km\/h/);
   // A las 3 h, el 37 % de la diferencia; a las 13 h, nada.
   const tres = p.horas.find((x) => x.ms === h.ms + 3 * 3600000);
   assert.ok(Math.abs(tres.viento10 - (3 + 6 * Math.exp(-1))) < 1e-9);
@@ -123,4 +123,21 @@ test('METAR en la previsión: corrige el viento de las próximas horas y lo dice
   assert.equal(sin.actual.viento10, 3, 'sin METAR, como siempre');
   // En moto no se usa.
   assert.equal(construirPrevision({ meteo, observacion: obs, lugar: LUGAR, ajustes: { uso: 'moto' }, ahora: AHORA }).actual.viento10, 3);
+});
+
+test('METAR lejos del aeropuerto: solo cuenta la cuarta parte de la diferencia', () => {
+  assert.equal(pesoDistancia(0), 1);
+  assert.equal(pesoDistancia(5), 0.625);
+  assert.equal(pesoDistancia(10), 0.25);
+  assert.equal(pesoDistancia(26), 0.25);
+  assert.equal(pesoDistancia(undefined), 0.25, 'sin distancia, lo prudente');
+  const meteo = leerPrevision(respuestaOpenMeteo({ viento: 3, racha: 5 }));
+  const ob = { ms: Date.parse('2026-06-21T08:00:00Z'), viento: 9, racha: 15, dir: 240, raw: RAW };
+  const obs = observacion({ estacion: { icao: 'LEMD', nombre: 'Madrid-Barajas', km: 26, altitud: 609 }, ob, modelo10: 3, fuente: 'proxy' }, AHORA);
+  const h = construirPrevision({ meteo, observacion: obs, lugar: LUGAR, ajustes: { dron: 'mini4pro' }, ahora: AHORA }).actual;
+  assert.equal(h.viento10, 4.5, '3 y la cuarta parte de 6');
+  assert.equal(h.racha10, 6.5 + (15 - 6.5) / 4, 'la racha, hacia la medida, no entera');
+  const f = h.factores.find((x) => x.id === 'observado');
+  assert.equal(f.estado, 'precaucion', 'corrige poco, pero avisa igual');
+  assert.match(f.detalle, /25 % de la diferencia/);
 });

@@ -35,8 +35,10 @@ const TEXTO = [
   ['ok', 'tarjeta'], ['precaucion', 'tarjeta'], ['no', 'tarjeta'], ['sin-dato', 'tarjeta-2'],
   ['ok', 'ok-fondo'], ['precaucion', 'precaucion-fondo'], ['no', 'no-fondo'],
   ['texto', 'precaucion-fondo'], ['texto', 'ok-fondo'], ['texto', 'no-fondo'], ['acento', 'fondo'],
-  // El cartel del veredicto: texto en --tarjeta sobre el color del estado.
+  // Las marcas ✓ ! ✕: --tarjeta sobre el color del estado.
   ['tarjeta', 'ok'], ['tarjeta', 'precaucion'], ['tarjeta', 'no'], ['tarjeta', 'sin-dato'],
+  // El cartel del veredicto: blanco sobre sus propios colores.
+  ['sobre-cartel', 'cartel-ok'], ['sobre-cartel', 'cartel-precaucion'], ['sobre-cartel', 'cartel-no'],
   // Las horas sin luz de la tabla.
   ['texto', 'separador'], ['suave', 'separador'],
 ];

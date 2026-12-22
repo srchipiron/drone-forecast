@@ -1,18 +1,21 @@
 /* Drone Forecast · lenguaje «instrumento»
-   Inspirado en las apps de vuelo profesionales: se mira y se decide en un
-   segundo, a pleno sol. Superficies neutras con borde fino (al sol se ven
-   mejor que las sombras), el color solo para el estado, cifras grandes y
-   tabulares, etiquetas pequeñas en versalitas. Cada color de texto pasa AA
-   contra su fondo en claro y en oscuro: lo vigila pruebas/contraste.test.mjs. */
+   Se mira y se decide en un segundo, a pleno sol: el veredicto primero, el
+   viento frente al límite del dron debajo y el color solo para el estado.
+   Tarjetas planas sin borde sobre un fondo neutro, títulos y cifras en
+   Barlow Semi Condensed (icons/letra, licencia OFL). Cada color de texto pasa
+   AA contra su fondo en claro y en oscuro: lo vigila contraste.test.mjs. */
+
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 600; font-display: swap; src: url("icons/letra/barlow-semi-condensed-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Semi Condensed"; font-weight: 700; font-display: swap; src: url("icons/letra/barlow-semi-condensed-latin-700-normal.woff2") format("woff2"); }
 
 :root {
-  --fondo: #eef1f5;
+  --fondo: #eceeee;
   --tarjeta: #ffffff;
-  --tarjeta-2: #f4f6f9;
-  --texto: #0b1220;
-  --suave: #5b6475;
-  --borde: #dde2ea;
-  --separador: #e6e9ef;
+  --tarjeta-2: #f3f5f5;
+  --texto: #111617;
+  --suave: #566063;
+  --borde: #d3d9da;
+  --separador: #e4e8e8;
   --acento: #0b5fc4;
   --boton: #0b5fc4;
   --sobre-boton: #ffffff;
@@ -22,56 +25,77 @@
   --precaucion-fondo: #fdf0e1;
   --no: #c01c28;
   --no-fondo: #fde7e9;
-  --sin-dato: #5b6475;
-  --cabecera: rgba(238, 241, 245, 0.85);
-  --radio: 18px;
-  --radio-pequeno: 12px;
+  --sin-dato: #566063;
+  --cabecera: #eceeee;
+  --radio: 16px;
+  --radio-pequeno: 10px;
+  /* Títulos y cifras; el texto corrido, con la letra del móvil. */
+  --letra: "Barlow Semi Condensed", "Roboto Condensed", system-ui, sans-serif;
+  --cartel-ok: #14663a;
+  --cartel-precaucion: #9a4a00;
+  --cartel-no: #ad1f28;
+  --sobre-cartel: #ffffff;
+  --barra-ok: #1b8a48;
+  --barra-precaucion: #dd8500;
+  --barra-no: #c01c28;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --fondo: #070b14;
-    --tarjeta: #0f1626;
-    --tarjeta-2: #172036;
-    --texto: #e8edf6;
-    --suave: #9aa6bd;
-    --borde: #222c42;
-    --separador: #1c2538;
-    --acento: #6cb6ff;
-    --boton: #1d64c9;
+    --fondo: #0f1314;
+    --tarjeta: #1a1f21;
+    --tarjeta-2: #242b2d;
+    --texto: #edf1f1;
+    --suave: #a5b0b2;
+    --borde: #343d40;
+    --separador: #2a3234;
+    --acento: #7dbcf7;
+    --boton: #1f66c0;
     --sobre-boton: #ffffff;
-    --ok: #3ddc84;
-    --ok-fondo: #0e2a1a;
-    --precaucion: #ffb547;
-    --precaucion-fondo: #33240b;
-    --no: #ff7b7b;
-    --no-fondo: #3a1517;
-    --sin-dato: #9aa6bd;
-    --cabecera: rgba(7, 11, 20, 0.85);
+    --ok: #6fd397;
+    --ok-fondo: #16301f;
+    --precaucion: #f3b65c;
+    --precaucion-fondo: #36270f;
+    --no: #ff938b;
+    --no-fondo: #401c1b;
+    --sin-dato: #a5b0b2;
+    --cabecera: #0f1314;
+    --cartel-ok: #17693d;
+    --cartel-precaucion: #96500a;
+    --cartel-no: #a32a2e;
+    --barra-ok: #4db879;
+    --barra-precaucion: #dd9a35;
+    --barra-no: #d9605a;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --fondo: #070b14;
-  --tarjeta: #0f1626;
-  --tarjeta-2: #172036;
-  --texto: #e8edf6;
-  --suave: #9aa6bd;
-  --borde: #222c42;
-  --separador: #1c2538;
-  --acento: #6cb6ff;
-  --boton: #1d64c9;
+  --fondo: #0f1314;
+  --tarjeta: #1a1f21;
+  --tarjeta-2: #242b2d;
+  --texto: #edf1f1;
+  --suave: #a5b0b2;
+  --borde: #343d40;
+  --separador: #2a3234;
+  --acento: #7dbcf7;
+  --boton: #1f66c0;
   --sobre-boton: #ffffff;
-  --ok: #3ddc84;
-  --ok-fondo: #0e2a1a;
-  --precaucion: #ffb547;
-  --precaucion-fondo: #33240b;
-  --no: #ff7b7b;
-  --no-fondo: #3a1517;
-  --sin-dato: #9aa6bd;
-  --cabecera: rgba(7, 11, 20, 0.85);
+  --ok: #6fd397;
+  --ok-fondo: #16301f;
+  --precaucion: #f3b65c;
+  --precaucion-fondo: #36270f;
+  --no: #ff938b;
+  --no-fondo: #401c1b;
+  --sin-dato: #a5b0b2;
+  --cabecera: #0f1314;
+  --cartel-ok: #17693d;
+  --cartel-precaucion: #96500a;
+  --cartel-no: #a32a2e;
+  --barra-ok: #4db879;
+  --barra-precaucion: #dd9a35;
+  --barra-no: #d9605a;
   color-scheme: dark;
 }
 
@@ -96,7 +120,13 @@
   --no: #8f0010;
   --no-fondo: #ffdde0;
   --sin-dato: #2b2b2b;
-  --cabecera: rgba(255, 255, 255, 0.97);
+  --cabecera: #ffffff;
+  --cartel-ok: #00561c;
+  --cartel-precaucion: #6e3000;
+  --cartel-no: #8f0010;
+  --barra-ok: #00561c;
+  --barra-precaucion: #a85500;
+  --barra-no: #8f0010;
   color-scheme: light;
   font-size: 112.5%;
 }
@@ -185,9 +215,6 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   align-items: center;
   padding: calc(0.4rem + env(safe-area-inset-top)) 12px 0.4rem;
   background: var(--cabecera);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--borde);
 }
 
 .lugar {
@@ -199,9 +226,9 @@ svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width:
   border: 0;
   background: transparent;
   color: var(--texto);
-  font-size: 1.2rem;
-  font-weight: 750;
-  letter-spacing: -0.01em;
+  font-family: var(--letra);
+  font-size: 1.5rem;
+  font-weight: 700;
   padding: 0.35rem 0.3rem;
   text-align: left;
 }
@@ -232,26 +259,26 @@ main { max-width: 720px; margin: 0 auto; padding: 0.75rem 12px calc(5.5rem + env
 
 
 
-.tarjeta { background: var(--tarjeta); border: 1px solid var(--borde); border-radius: var(--radio); padding: 1rem; }
+.tarjeta { background: var(--tarjeta); border-radius: var(--radio); padding: 1rem; }
 
-.tarjeta h2 { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--suave); margin: 0 0 0.6rem; display: flex; justify-content: space-between; align-items: baseline; }
+.tarjeta h2 { font-family: var(--letra); font-size: 1.25rem; line-height: 1.2; font-weight: 700; color: var(--texto); margin: 0 0 0.6rem; display: flex; justify-content: space-between; align-items: baseline; }
 
 /* ── Perfil: modo + píldoras ─────────────────────────────────────── */
 .perfil { display: grid; gap: 0.5rem; }
 
-.modo { display: grid; grid-template-columns: 1fr 1fr; background: var(--tarjeta-2); border: 1px solid var(--borde); border-radius: 12px; padding: 3px; gap: 3px; }
+.modo { display: grid; grid-template-columns: 1fr 1fr; background: var(--separador); border-radius: 12px; padding: 3px; gap: 3px; }
 
 .modo button { border: 0; background: transparent; color: var(--suave); font-weight: 600; font-size: 0.9rem; border-radius: 9px; min-height: 38px; padding: 0.3rem; }
 
-.modo button[aria-checked="true"] { background: var(--tarjeta); color: var(--texto); box-shadow: 0 0 0 1px var(--borde); }
+.modo button[aria-checked="true"] { background: var(--tarjeta); color: var(--texto); }
 
 .selectores { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 
 .selector { position: relative; flex: 1 1 7.5rem; display: block; min-width: 0; }
 
-.selector span { position: absolute; left: 0.85rem; top: 0.35rem; font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--suave); pointer-events: none; }
+.selector span { position: absolute; left: 0.85rem; top: 0.35rem; font-size: 0.75rem; line-height: 1.2; color: var(--suave); pointer-events: none; }
 
-.selector select { width: 100%; padding: 1.15rem 2rem 0.35rem 0.85rem; min-height: 48px; border-radius: 14px; font-weight: 650; font-size: 0.95rem; text-overflow: ellipsis; }
+.selector select { width: 100%; padding: 1.3rem 2rem 0.3rem 0.85rem; min-height: 52px; border-color: transparent; font-weight: 650; font-size: 0.95rem; text-overflow: ellipsis; }
 
 .selector.altitud select { min-width: 6.5rem; }
 
@@ -263,31 +290,69 @@ main { max-width: 720px; margin: 0 auto; padding: 0.75rem 12px calc(5.5rem + env
 .aviso p { margin: 0.15rem 0; }
 
 /* ── Veredicto ───────────────────────────────────────────────────── */
-/* Cartel del veredicto, como el «Good to fly» de UAV Forecast: una franja
-   entera del color del estado. Texto en --tarjeta: pasa AA en claro y oscuro. */
+/* Cartel del veredicto, como el «Good to fly» de UAV Forecast: un campo entero
+   del color del estado. Sus colores son propios, oscuros en los dos temas, con
+   el texto en blanco: el tono claro que sirve de texto en el modo oscuro, en
+   grande deslumbra de noche. */
 .veredicto { overflow: hidden; }
 
-.cartel { display: flex; gap: 0.75rem; align-items: center; margin: -1rem -1rem 0.85rem; padding: 1rem; background: var(--sin-dato); color: var(--tarjeta); border-radius: var(--radio) var(--radio) 0 0; }
+.cartel { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.75rem; align-items: start; margin: -1rem -1rem 1rem; padding: 1.1rem 1rem 1.15rem; background: var(--suave); color: var(--sobre-cartel); }
 
-.veredicto.ok .cartel { background: var(--ok); }
+:root[data-theme="dark"] .cartel { background: var(--borde); }
 
-.veredicto.precaucion .cartel { background: var(--precaucion); }
+.veredicto.ok .cartel { background: var(--cartel-ok); }
 
-.veredicto.no .cartel { background: var(--no); }
+.veredicto.precaucion .cartel { background: var(--cartel-precaucion); }
 
-.cartel .simbolo { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; border-radius: 50%; border: 3px solid currentColor; font-size: 1.3rem; font-weight: 900; flex: none; }
+.veredicto.no .cartel { background: var(--cartel-no); }
 
-.veredicto .cartel .grande { color: inherit; margin: 0; font-size: 1.7rem; }
+.cartel .simbolo { grid-column: 2; grid-row: 1; display: grid; place-items: center; width: 3.4rem; height: 3.4rem; border-radius: 50%; background: var(--sobre-cartel); font-size: 1.7rem; font-weight: 900; }
 
-.veredicto .cartel .cuando { color: inherit; margin: 0.1rem 0 0; text-transform: none; letter-spacing: 0; font-weight: 600; font-size: 0.85rem; }
+.veredicto.ok .simbolo { color: var(--cartel-ok); }
 
-.veredicto .cartel .cielo { margin: 0.15rem 0 0; font-size: 0.95rem; font-weight: 700; }
+.veredicto.precaucion .simbolo { color: var(--cartel-precaucion); }
 
-.veredicto .grande { font-size: 1.85rem; font-weight: 800; margin: 0.15rem 0 0.2rem; letter-spacing: -0.03em; line-height: 1.1; }
+.veredicto.no .simbolo { color: var(--cartel-no); }
 
-.veredicto .razon { margin: 0 0 0.75rem; font-size: 0.95rem; font-weight: 600; }
+.veredicto .grande { font-family: var(--letra); font-size: 1.9rem; font-weight: 700; margin: 0.15rem 0 0.2rem; line-height: 1.05; }
+
+.veredicto .cartel .grande { margin: 0 0 0.6rem; font-size: clamp(2.3rem, 11vw, 3.2rem); line-height: 0.95; }
+
+.veredicto .cartel .cuando { margin: 0; font-size: 0.9rem; }
+
+.veredicto .cartel .cielo { margin: 0.1rem 0 0; font-size: 0.9rem; }
+
+.veredicto .cartel .razon { margin: 0 0 0.4rem; font-size: 1.05rem; line-height: 1.3; font-weight: 700; }
 
 .veredicto > p { margin: 0.3rem 0; }
+
+/* El viento y las rachas de ahora frente al límite: lo que más manda. La raya
+   vertical es el límite; hasta la marca corta, cómodo. */
+.vientos { list-style: none; margin: 0 0 1.1rem; padding: 0; display: grid; gap: 0.85rem; }
+
+.vientos li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 0.6rem; }
+
+.v-nombre { font-size: 0.95rem; }
+
+.v-valor { font-family: var(--letra); font-size: 1.9rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.v-valor small { font-size: 1rem; font-weight: 600; color: var(--suave); }
+
+.v-barra { grid-column: 1 / -1; width: 100%; height: 18px; margin-top: 0.3rem; stroke: none; }
+
+.v-barra .pista { fill: var(--separador); }
+
+.v-barra .lleno { fill: var(--barra-ok); }
+
+.vientos .precaucion .lleno { fill: var(--barra-precaucion); }
+
+.vientos .no .lleno { fill: var(--barra-no); }
+
+.v-barra .marca-comodo { fill: var(--suave); }
+
+.v-barra .marca-limite { fill: var(--texto); }
+
+.vientos .nota { grid-column: 1 / -1; margin: 0.1rem 0 0; }
 
 /* Condiciones ahora: una fila por dato, valor a la derecha y su marca */
 .condiciones { list-style: none; padding: 0; margin: 0; display: grid; }
@@ -298,7 +363,7 @@ main { max-width: 720px; margin: 0 auto; padding: 0.75rem 12px calc(5.5rem + env
 
 .c-nombre { font-size: 0.95rem; }
 
-.c-valor { display: flex; align-items: center; gap: 0.2rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.c-valor { font-size: 1.05rem; display: flex; align-items: center; gap: 0.2rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 
 .c-marca { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 800; background: var(--sin-dato); color: var(--tarjeta); }
 
@@ -319,7 +384,7 @@ main { max-width: 720px; margin: 0 auto; padding: 0.75rem 12px calc(5.5rem + env
 /* Filas tipo lista de instrumentos */
 .filas { list-style: none; padding: 0; margin: 0.75rem 0 0; }
 
-.fila { display: grid; grid-template-columns: auto auto 1fr; gap: 0.6rem; align-items: center; padding: 0.55rem 0; border-top: 1px solid var(--separador); font-size: 0.9rem; }
+.fila { display: grid; grid-template-columns: auto auto 1fr; gap: 0.6rem; align-items: center; min-height: 44px; padding: 0; border-top: 1px solid var(--separador); font-size: 0.9rem; }
 
 .fila span { color: var(--suave); white-space: nowrap; }
 
@@ -417,9 +482,14 @@ main { max-width: 720px; margin: 0 auto; padding: 0.75rem 12px calc(5.5rem + env
 
 .acciones button:first-child { background: var(--boton); border-color: var(--boton); color: var(--sobre-boton); }
 
+/* En Ajustes nada es urgente: botones neutros. */
+#vista-ajustes .acciones button { background: var(--tarjeta-2); border-color: transparent; color: var(--acento); }
+
 .acciones-ahora { margin-top: 0.85rem; }
 
-.acciones-ahora button { flex: 1; }
+.acciones-ahora button { flex: 1 1 auto; padding-inline: 0.8rem; }
+
+.acciones-ahora button:not(:first-child) { background: var(--tarjeta-2); border-color: transparent; }
 
 details summary { cursor: pointer; font-weight: 650; padding: 0.3rem 0; min-height: 44px; display: flex; align-items: center; gap: 0.45rem; list-style: none; }
 
@@ -429,52 +499,63 @@ details summary::before { content: ""; width: 0.45rem; height: 0.45rem; border-r
 
 details[open] > summary::before { transform: rotate(45deg); }
 
-/* ── Días: pestañas con la ventana ───────────────────────────────── */
-/* Todos los días a la vista, en filas de cuatro: nada que deslizar de lado
-   (en algunos móviles las tiras deslizables no responden al dedo). */
-.dias { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; }
+/* ── Días: la semana como una línea de tiempo ────────────────────── */
+/* Una fila por día, con las 24 horas a la misma escala: las ventanas de toda
+   la semana se comparan de un vistazo, sin deslizar nada de lado. */
+.dias { background: var(--tarjeta); border-radius: var(--radio); padding: 0.5rem; display: grid; gap: 2px; }
 
-.dia {
-  display: grid;
-  gap: 0.05rem;
-  text-align: left;
-  min-width: 0;
-  min-height: 0;
-  background: var(--tarjeta);
-  color: var(--texto);
-  border: 1px solid var(--borde);
-  border-radius: 12px;
-  padding: 0.45rem 0.5rem 0.45rem;
-  font-weight: 500;
-}
+.dias:empty { display: none; }
 
-.dia.activo { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+.dia, .d-eje { display: grid; grid-template-columns: 4.4rem minmax(0, 1fr) 5.4rem; column-gap: 0.6rem; align-items: center; padding: 0.25rem 0.5rem; }
 
-.d-nombre { font-weight: 750; text-transform: capitalize; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dia { width: 100%; text-align: left; min-height: 44px; background: transparent; color: var(--texto); border: 0; border-radius: var(--radio-pequeno); font-weight: 500; }
 
-.d-ventana { font-variant-numeric: tabular-nums; font-size: 0.85rem; font-weight: 700; white-space: nowrap; }
+.dia:active { transform: none; }
+
+.dia.activo { background: var(--tarjeta-2); box-shadow: inset 0 0 0 2px var(--acento); }
+
+.d-nombre { font-weight: 650; text-transform: capitalize; font-size: 0.95rem; white-space: nowrap; }
+
+.d-cuando { display: grid; justify-items: end; text-align: right; }
+
+.d-ventana { font-family: var(--letra); font-variant-numeric: tabular-nums; font-size: 1.1rem; line-height: 1.15; font-weight: 700; white-space: nowrap; }
 
 .dia.ok .d-ventana { color: var(--ok); }
 
 .dia.precaucion .d-ventana { color: var(--precaucion); }
 
-.dia.no .d-ventana { font-weight: 500; color: var(--suave); }
+.dia.no .d-ventana { font-size: 1rem; font-weight: 600; color: var(--suave); }
 
 /* Sin ventana: por qué, en una palabra («Viento»). */
-.d-motivo { font-size: 0.75rem; line-height: 1.2; color: var(--suave); }
+.d-motivo { font-size: 0.8rem; line-height: 1.15; color: var(--suave); }
 
-/* La semana de un vistazo: una raya por hora con el color de su semáforo. */
-.d-barra { display: flex; gap: 1px; height: 6px; margin-top: 0.3rem; }
+/* Una celda por hora con el color de su semáforo, y también su altura: cuanto
+   más alta, mejor para volar (rojo y ámbar no se distinguen bien con el sol
+   de cara, ni quien no distingue colores). Las que solo no valen por la luz,
+   en gris: el rojo de cada noche tapaba lo demás. */
+.d-barra { display: flex; align-items: flex-end; gap: 1px; height: 26px; border-bottom: 1px solid var(--borde); }
 
-.d-barra i { flex: 1; border-radius: 1px; background: var(--separador); }
+.d-barra i { flex: 1; height: 5px; background: var(--separador); }
 
-.d-barra i.ok { background: var(--ok); }
+.d-barra i.ok { height: 100%; background: var(--barra-ok); border-radius: 2px 2px 0 0; }
 
-.d-barra i.precaucion { background: var(--precaucion); }
+.d-barra i.precaucion { height: 58%; background: var(--barra-precaucion); border-radius: 2px 2px 0 0; }
 
-.d-barra i.no { background: var(--no); }
+.d-barra i.no { background: var(--barra-no); }
 
-.d-barra i.pasada { opacity: 0.3; }
+.d-barra i.de-noche { height: 5px; border-radius: 0; background: var(--borde); }
+
+.d-barra i.fuera { background: none; }
+
+.d-barra i.pasada { opacity: 0.4; }
+
+.d-eje { padding-block: 0.1rem 0; font-size: 0.75rem; color: var(--suave); font-variant-numeric: tabular-nums; }
+
+.d-eje span { grid-column: 2; display: flex; }
+
+.d-eje b { flex: 1; font-weight: 400; }
+
+figure { margin: 0; }
 
 /* ── Hora a hora: tabla + gráfica ────────────────────────────────── */
 .grafica { margin: 0 0 0.6rem; }
@@ -519,7 +600,7 @@ details[open] > summary::before { transform: rotate(45deg); }
 
 .horas-cabecera h2 { margin: 0; justify-content: center; gap: 0.35rem; }
 
-.horas-cabecera .dia-tabla { color: var(--texto); text-transform: capitalize; letter-spacing: 0; }
+.horas-cabecera .dia-tabla { text-transform: capitalize; }
 
 .horas-cabecera button { font-size: 1.6rem; line-height: 1; color: var(--acento); }
 
@@ -539,21 +620,21 @@ details[open] > summary::before { transform: rotate(45deg); }
    se desliza dentro de su marco y la página no se ensancha. */
 .tabla-horas-marco { margin: 0 -0.75rem; overflow-x: auto; }
 
-.tabla-horas { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.85rem; text-align: center; }
+.tabla-horas { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 0.9rem; text-align: center; }
 
-.tabla-horas thead th { position: sticky; top: 0; font-size: 0.68rem; font-weight: 700; color: var(--suave); padding: 0.3rem 0.1rem; border-bottom: 1px solid var(--borde); background: var(--tarjeta); }
+.tabla-horas thead th { position: sticky; top: 0; font-size: 0.75rem; font-weight: 500; color: var(--suave); padding: 0.3rem 0.1rem; border-bottom: 1px solid var(--borde); background: var(--tarjeta); }
 
-.tabla-horas td, .tabla-horas tbody th { padding: 0; height: 40px; border-bottom: 1px solid var(--separador); }
+.tabla-horas td, .tabla-horas tbody th { padding: 0; height: 44px; border-bottom: 1px solid var(--separador); }
 
 .tabla-horas td { padding: 0 0.1rem; white-space: nowrap; }
 
 .tabla-horas tbody tr { cursor: pointer; }
 
-.tabla-horas tbody th button { border: 0; background: transparent; color: var(--texto); font-weight: 700; padding: 0 0.2rem; min-height: 40px; width: 100%; font-size: 0.85rem; border-radius: 0; }
+.tabla-horas tbody th button { border: 0; background: transparent; color: var(--texto); font-weight: 700; padding: 0 0.2rem; min-height: 44px; width: 100%; font-family: var(--letra); font-size: 1.05rem; border-radius: 0; }
 
 .tabla-horas tr.noche th button { color: var(--suave); }
 
-.tabla-horas tr.noche th, .tabla-horas tr.noche td { background: var(--separador); }
+.tabla-horas tr.noche th, .tabla-horas tr.noche td { background: var(--tarjeta-2); }
 
 .tabla-horas tr.actual th button { color: var(--acento); }
 
@@ -583,7 +664,8 @@ details[open] > summary::before { transform: rotate(45deg); }
 
 .detalle-hora .cielo { margin: 0 0 0.2rem; font-weight: 700; }
 
-.tabla-horas [role="img"] { font-size: 1.05rem; }
+/* La sombra perfila las nubes blancas sobre fondo claro. */
+.tabla-horas [role="img"] { font-size: 1.15rem; filter: drop-shadow(0 0 0.6px rgba(0, 0, 0, 0.75)); }
 
 .fila-detalle td { height: auto; padding: 0 0 0.6rem; text-align: left; white-space: normal; cursor: default; }
 
@@ -691,19 +773,19 @@ legend { font-weight: 700; padding: 0 0.3rem; font-size: 0.9rem; }
   inset: auto 0 0;
   z-index: 6;
   padding: 0.3rem 8px calc(0.3rem + env(safe-area-inset-bottom));
-  background: var(--cabecera);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--tarjeta);
   border-top: 1px solid var(--borde);
 }
 
 .pestanas [role="tablist"] { display: grid; grid-template-columns: repeat(4, 1fr); }
 
-.pestanas button { border: 0; background: transparent; color: var(--suave); display: grid; justify-items: center; gap: 0.1rem; padding: 0.3rem; min-height: 52px; font-size: 0.7rem; font-weight: 650; }
+.pestanas button { border: 0; background: transparent; color: var(--suave); display: grid; justify-items: center; align-content: center; gap: 0.1rem; padding: 0.3rem; min-height: 52px; font-size: 0.75rem; font-weight: 650; }
 
 .pestanas button[aria-selected="true"] { color: var(--acento); }
 
-.pestanas svg { width: 24px; height: 24px; }
+.pestanas button[aria-selected="true"] svg { background: color-mix(in srgb, var(--acento) 16%, transparent); }
+
+.pestanas svg { width: 52px; height: 28px; padding: 3px 0; border-radius: 14px; }
 
 /* ── Diálogos ────────────────────────────────────────────────────── */
 dialog {
@@ -721,7 +803,7 @@ dialog::backdrop { background: rgba(7, 11, 20, 0.55); }
 
 .dlg-cabecera { display: flex; justify-content: space-between; align-items: center; }
 
-.dlg-cabecera h2 { margin: 0; font-size: 1.2rem; font-weight: 750; }
+.dlg-cabecera h2 { margin: 0; font-family: var(--letra); font-size: 1.45rem; line-height: 1.2; font-weight: 700; }
 
 .dlg-cabecera .icono { color: var(--suave); }
 
@@ -729,7 +811,7 @@ dialog::backdrop { background: rgba(7, 11, 20, 0.55); }
 
 .buscar button { background: var(--boton); border-color: var(--boton); color: var(--sobre-boton); }
 
-dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-transform: uppercase; letter-spacing: 0.08em; margin: 1.1rem 0 0.4rem; }
+dialog h3 { font-family: var(--letra); font-size: 1.1rem; font-weight: 700; margin: 1.1rem 0 0.4rem; }
 
 .boton-mapa { width: 100%; margin-top: 0.4rem; }
 
@@ -1148,9 +1230,15 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
 
 /* ── Pantallas estrechas ─────────────────────────────────────────── */
 @media (max-width: 420px) {
-  .cartel .grande { font-size: 1.5rem; }
-  .tabla-horas { font-size: 0.8rem; }
-  .rejilla-ajustes, fieldset { grid-template-columns: 1fr; }
+  .tabla-horas { font-size: 0.85rem; }
+  .rejilla-ajustes, fieldset { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  /* Una línea por ajuste: qué es, a la izquierda; su valor, a la derecha. */
+  .rejilla-ajustes label:not(.casilla), #dron-personalizado label:not(.casilla) { grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); gap: 0.75rem; align-items: center; color: var(--texto); font-size: 0.95rem; padding: 0.35rem 0; border-top: 1px solid var(--separador); }
+  .rejilla-ajustes label:first-child { border-top: 0; }
+  .rejilla-ajustes label.casilla { flex-direction: row-reverse; justify-content: space-between; border-top: 1px solid var(--separador); }
+  /* Un nombre largo necesita la línea entera. */
+  .rejilla-ajustes label:has(#of-lugar) { grid-template-columns: minmax(0, 1fr); gap: 0.35rem; padding: 0.5rem 0; }
+  #mis-drones { gap: 0.6rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1253,11 +1341,6 @@ dialog h3 { font-size: 0.75rem; font-weight: 700; color: var(--suave); text-tran
   /* En el ordenador no hace falta deslizar: el ratón no arrastra. */
   .horas, .dias { touch-action: auto; }
   .rejilla-ajustes, fieldset { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-/* Muy ancha: la semana entera en una fila. */
-@media (min-width: 1360px) {
-  .dias { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 }
 
 /* Con ratón: lo que se puede tocar se ilumina al pasar por encima, y las

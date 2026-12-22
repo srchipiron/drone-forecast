@@ -338,7 +338,7 @@ test('turbulencia: viento racheado, que gira o que crece mucho con la altura', (
   // Rachas 2,5 veces el viento medio: va a golpes.
   const r = tu({ viento: 4, racha: 10 });
   assert.equal(r.estado, 'precaucion');
-  assert.match(r.detalle, /viento racheado \(rachas 2\.5 veces/);
+  assert.match(r.detalle, /^Viento racheado \(rachas 2\.5 veces/);
   // En la sintética el viento a 120 m es 1,4 veces el de 10 m: con 16 m/s abajo, 6,4 más arriba.
   assert.match(tu({ viento: 16, racha: 18 }).detalle, /más que en el suelo/);
   // Giro de 90° entre 10 y 120 m.

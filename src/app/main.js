@@ -22,6 +22,7 @@ import { leerFicheroTraza } from './ficheros.js';
 import { crearRutasUI } from './rutas.js';
 import { fmtHora as hora, fmtViento } from '../motor/unidades.js';
 import { umbralesViento } from '../motor/veredicto.js';
+import { RACHA_NO, RACHA_PRECAUCION, VIENTO_NO, VIENTO_PRECAUCION } from '../motor/moto.js';
 import { perfilViento } from '../motor/viento.js';
 import { VERSION } from '../version.js';
 import { almacen } from './almacen.js';
@@ -479,6 +480,30 @@ function filaProxima(p) {
     <strong><button type="button" class="enlace" data-dia="${esc(x.clave)}" data-ir="horas">${esc(texto)} ›</button></strong></li>`;
 }
 
+// Hasta dónde se va cómodo y el límite: los del dron o, en moto, los suyos.
+const umbrales = (p) => (p.ajustes.uso === 'moto' ? { comodo: VIENTO_PRECAUCION, limite: VIENTO_NO } : umbralesViento(p));
+
+// El viento y las rachas de ahora frente al límite, en dos barras. Con
+// atributos y no estilos: la CSP no deja estilos en línea.
+function vientosAhora(h, p) {
+  const { comodo, limite } = umbrales(p);
+  const u = p.ajustes.unidades;
+  const moto = p.ajustes.uso === 'moto';
+  const limiteRacha = moto ? RACHA_NO : limite;
+  const tope = Math.max(limite, limiteRacha) * 1.25;
+  const pct = (v) => `${Math.min(100, Math.max(0, (v / tope) * 100)).toFixed(1)}%`;
+  const estadoDe = (id) => h.factores.find((f) => f.id === id)?.estado ?? 'sin-dato';
+  const fila = (nombre, v, estadoV, comodoV, limiteV) => {
+    if (!Number.isFinite(v)) return '';
+    const [n, unidad] = partesViento(v, u);
+    return `<li class="${esc(estadoV)}"><span class="v-nombre">${esc(nombre)}</span><span class="v-valor">${esc(n)} <small>${esc(unidad)}</small></span>
+      <svg class="v-barra" aria-hidden="true"><rect class="pista" y="4" width="100%" height="10" rx="5"/><rect class="lleno" y="4" width="${pct(v)}" height="10" rx="5"/><rect class="marca-comodo" x="${pct(comodoV)}" y="4" width="2" height="10"/><rect class="marca-limite" x="${pct(limiteV)}" y="0" width="3" height="18" rx="1"/></svg></li>`;
+  };
+  const filas = fila(`Viento a ${moto ? 10 : p.ajustes.altitud} m`, h.vientoAlt, estadoDe('viento'), comodo, limite) + fila('Rachas', h.rachaAlt, estadoDe('rachas'), moto ? RACHA_PRECAUCION : limite * 0.8, limiteRacha);
+  if (!filas) return '';
+  return `<ul class="vientos">${filas}<li><p class="nota">${moto ? `Raya larga: mejor no salir (viento ${esc(fmtViento(limite, u))}, rachas ${esc(fmtViento(limiteRacha, u))}). Raya corta: precaución.` : `La raya larga es el límite de tu dron: ${esc(fmtViento(limite, u))}. La corta, hasta donde vas cómodo.`}</p></li></ul>`;
+}
+
 function pintarAhora(p) {
   const el = $('#ahora');
   if (!estado.lugar) {
@@ -513,11 +538,12 @@ function pintarAhora(p) {
       <span class="simbolo" aria-hidden="true">${SIMBOLO[h.estado]}</span>
       <div>
         <p class="grande">${ESTADOS[h.estado].texto}</p>
+        <p class="razon">${esc(razon)}</p>
         <p class="cuando">${p.actual ? 'Ahora' : 'Próxima hora'} · ${esc(hora(h.ms, p.zona))} · ${moto ? `en moto a ${esc(p.ajustes.moto.velocidad)} km/h` : `${esc(p.dron.nombre)} a ${esc(p.ajustes.altitud)} m`}</p>
         ${lineaCielo(h)}
       </div>
     </div>
-    ${h.estado === 'ok' ? '' : `<p class="razon">${esc(razon)}</p>`}
+    ${vientosAhora(h, p)}
     <h2>Condiciones ahora</h2>
     ${listaCondiciones(h)}
     ${moto ? '' : filaOtrosDrones(p)}
@@ -643,6 +669,11 @@ function pintarDias(p) {
   }
   if (!p.dias.some((d) => d.clave === estado.dia)) estado.dia = p.dias[0]?.clave ?? null;
   const ahora = Date.now();
+  // Todas las filas, a la misma escala de 24 h: a un día al que le faltan
+  // horas (el último), su hueco.
+  const horaDe = (h) => Number(hora(h.ms, p.zona).slice(0, 2));
+  const hueco = (n) => '<i class="fuera"></i>'.repeat(Math.max(0, n));
+  const soloPorLuz = (h) => h.estado !== 'ok' && h.factores.every((f) => f.id === 'luz' || (f.estado !== 'no' && f.estado !== 'precaucion'));
   el.innerHTML = p.dias
     .map((d, k) => {
       const v = d.ventana;
@@ -653,11 +684,11 @@ function pintarDias(p) {
       const detalle = v ? `${larga}, ${v.horas} h${v.estado === 'precaucion' ? ' con precaución' : ''}` : `sin ventana${d.porQue ? ` por ${d.porQue}` : ''}`;
       return `<button type="button" class="dia ${e}${d.clave === estado.dia ? ' activo' : ''}" data-dia="${esc(d.clave)}" data-ventana="${esc(larga)}" aria-pressed="${d.clave === estado.dia}" aria-label="${esc(etiquetaDia(d.clave, k))}: ${esc(detalle)}">
         <span class="d-nombre">${esc(etiquetaDia(d.clave, k))}</span>
-        <span class="d-ventana">${esc(corta)}</span>${!v && d.porQue ? `<span class="d-motivo">${esc(d.porQue[0].toUpperCase() + d.porQue.slice(1))}</span>` : ''}
-        <span class="d-barra" aria-hidden="true">${d.horas.map((h) => `<i class="${esc(h.estado)}${h.ms + 3600000 <= ahora ? ' pasada' : ''}"></i>`).join('')}</span>
+        <span class="d-barra" aria-hidden="true">${hueco(horaDe(d.horas[0]))}${d.horas.map((h) => `<i class="${esc(h.estado)}${soloPorLuz(h) ? ' de-noche' : ''}${h.ms + 3600000 <= ahora ? ' pasada' : ''}"></i>`).join('')}${hueco(23 - horaDe(d.horas.at(-1)))}</span>
+        <span class="d-cuando"><span class="d-ventana">${esc(corta)}</span>${!v && d.porQue ? `<span class="d-motivo">${esc(d.porQue[0].toUpperCase() + d.porQue.slice(1))}</span>` : ''}</span>
       </button>`;
     })
-    .join('');
+    .join('') + '<div class="d-eje" aria-hidden="true"><span><b>0</b><b>6</b><b>12</b><b>18</b></span></div>';
 }
 
 // Con «Mis drones» marcados: la ventana de cada día para cada uno de los
@@ -686,8 +717,9 @@ function pintarDiasDrones(p) {
 // hasta «high» ámbar, más allá rojo; con los mismos umbrales que el semáforo.
 function bloquePerfil(h, p) {
   const filas = perfilViento(h.niveles, p.ajustes.altitud, p.relieve?.factor ?? 1);
-  if (!filas.length) return '';
-  const { comodo, limite } = umbralesViento(p);
+  // En moto no hay altura de vuelo: el perfil no dice nada.
+  if (!filas.length || p.ajustes.uso === 'moto') return '';
+  const { comodo, limite } = umbrales(p);
   const u = p.ajustes.unidades;
   const r = (x) => x.toFixed(2);
   return `<div class="perfil-viento"><p class="nota">Viento por alturas (límite del dron ${esc(fmtViento(limite, u))})</p><ul>${filas
@@ -704,7 +736,7 @@ function bloquePerfil(h, p) {
 // Gráfica del día en SVG (atributos de presentación y clases: la CSP no deja
 // estilos en línea). Debajo, una franja por hora con el color del semáforo.
 function svgGrafica(dia, p) {
-  const g = graficaDia(dia.horas, umbralesViento(p));
+  const g = graficaDia(dia.horas, umbrales(p));
   const u = p.ajustes.unidades;
   const ahora = Date.now();
   const marcaAhora = g.xDe.find((m) => ahora >= m.ms && ahora < m.ms + 3600000);
@@ -713,7 +745,7 @@ function svgGrafica(dia, p) {
   // La primera etiqueta se alinea a la izquierda para que no se corte.
   const ancla = (i) => (i === 0 ? ' class="inicio"' : '');
   return `<figure class="grafica">
-    <svg viewBox="0 0 ${g.ancho} ${alto}" role="img" aria-label="Viento y rachas a ${esc(p.ajustes.altitud)} metros a lo largo del día">
+    <svg viewBox="0 0 ${g.ancho} ${alto}" role="img" aria-label="Viento y rachas a ${p.ajustes.uso === 'moto' ? 10 : esc(p.ajustes.altitud)} metros a lo largo del día">
       ${g.franjas.map((f) => `<rect class="franja ${esc(f.estado)}" x="${f.x}" y="${g.alto + 1}" width="${f.ancho}" height="5"></rect>`).join('')}
       <line class="umbral limite" x1="0" x2="${g.ancho}" y1="${g.yLimite}" y2="${g.yLimite}"></line>
       <line class="umbral comodo" x1="0" x2="${g.ancho}" y1="${g.yComodo}" y2="${g.yComodo}"></line>
@@ -722,7 +754,7 @@ function svgGrafica(dia, p) {
       <path class="viento" d="${g.viento}"></path>
       ${etiquetas.map((m, i) => `<text${ancla(i)} x="${m.x}" y="${alto - 3}">${esc(hora(m.ms, p.zona))}</text>`).join('')}
     </svg>
-    <figcaption class="nota"><span class="ley viento"></span> viento · <span class="ley rachas"></span> rachas · rayas: cómodo ${esc(fmtViento(umbralesViento(p).comodo, u))} y límite ${esc(fmtViento(umbralesViento(p).limite, u))}</figcaption>
+    <figcaption class="nota"><span class="ley viento"></span> viento · <span class="ley rachas"></span> rachas · rayas: cómodo ${esc(fmtViento(umbrales(p).comodo, u))} y límite ${esc(fmtViento(umbrales(p).limite, u))}</figcaption>
   </figure>`;
 }
 
@@ -901,7 +933,7 @@ function pintarHoras(p) {
       <h2>Hora a hora · <span class="dia-tabla">${esc(etiquetaDia(dia.clave, k))}</span></h2>
       <button type="button" class="icono" data-dia-paso="1" aria-label="Día siguiente"${k === p.dias.length - 1 ? ' disabled' : ''}>›</button>
     </div>
-    <p class="nota unidades-horas">Viento a ${esc(p.ajustes.altitud)} m en ${esc(partesViento(0, u)[1])}. <span class="solo-tactil">Desliza a los lados para cambiar de día.</span><span class="solo-raton">Con las flechas ← → del teclado cambias de día.</span></p>
+    <p class="nota unidades-horas">Viento a ${enMoto() ? 10 : esc(p.ajustes.altitud)} m en ${esc(partesViento(0, u)[1])}. <span class="solo-tactil">Desliza a los lados para cambiar de día.</span><span class="solo-raton">Con las flechas ← → del teclado cambias de día.</span></p>
     <div class="tabla-horas-marco">
       <table class="tabla-horas">
         <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${columnas().map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>

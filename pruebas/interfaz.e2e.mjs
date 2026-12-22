@@ -1654,7 +1654,10 @@ try {
     assert.ok(nav.x === 0 && nav.width < 120 && nav.height > 800, `pestañas a la izquierda: ${JSON.stringify(nav)}`);
     assert.ok(horas.x > ahora.x + ahora.width, 'la tabla de horas, a la derecha del veredicto');
     assert.ok(horas.y < ahora.y + ahora.height, 'y a la vez en pantalla');
-    assert.equal(Math.round((await pE.locator('#dias .dia').nth(6).boundingBox()).y), Math.round(dias.y), 'la semana en una fila');
+    assert.ok(horas.y < 900, 'la semana entera cabe encima de la tabla');
+    // Las barras de todos los días, a la misma escala: empiezan y acaban igual.
+    const barras = await pE.locator('#dias .d-barra').evaluateAll((bs) => bs.map((b) => [b.children.length, Math.round(b.getBoundingClientRect().x), Math.round(b.getBoundingClientRect().width)].join()));
+    assert.equal(new Set(barras).size, 1, `24 celdas y el mismo ancho: ${barras}`);
     assert.ok(await pE.locator('#horas .solo-raton').isVisible(), 'con ratón, la pista habla de las flechas');
     assert.equal(await pE.locator('#pestana-diario').getAttribute('aria-keyshortcuts'), '3');
     // Atajos: 2 → Trabajos; 1 → Previsión; → el día siguiente; L, el lugar.

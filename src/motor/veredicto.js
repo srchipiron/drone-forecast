@@ -100,7 +100,7 @@ function fTurbulencia(h, ctx) {
     avisos.push(`el viento gira ${Math.round(giro(h.dir10, h.dir120))}° entre el suelo y 120 m`);
   if (Number.isFinite(h.vientoAlt) && h.vientoAlt - v10 >= 6) avisos.push(`a tu altura sopla ${fmtViento(h.vientoAlt - v10, ctx.ajustes.unidades)} más que en el suelo`);
   if (!avisos.length) return factor('turbulencia', 'Turbulencia', 'ok', 'Sin señales', 'Viento regular y sin cambios bruscos con la altura');
-  return factor('turbulencia', 'Turbulencia', 'precaucion', avisos.length === 1 ? 'Posible' : 'Probable', `${avisos.join('; ')}. Despega y prueba a poca altura antes de subir`);
+  return factor('turbulencia', 'Turbulencia', 'precaucion', avisos.length === 1 ? 'Posible' : 'Probable', `${avisos.join('; ').replace(/^./, (c) => c.toUpperCase())}. Despega y prueba a poca altura antes de subir`);
 }
 
 function fLluvia(h, ctx) {

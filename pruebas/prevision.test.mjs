@@ -112,12 +112,16 @@ test('viento de consenso: el de la mezcla de modelos, con el perfil del principa
   const p = prev({}, {}, { consenso });
   const h = p.actual;
   assert.equal(h.viento10, 6, 'media de 5, 6 y 7');
-  assert.ok(Math.abs(h.vientoAlt - 6 * 1.4) < 1e-9, `a 120 m con el perfil del principal: ${h.vientoAlt}`);
-  assert.equal(h.nivelesModelo[10], 3, 'lo del principal, guardado');
+  assert.ok(Math.abs(h.vientoAlt - (4.2 + 3 * 12 ** 0.14)) < 1e-9, `a 120 m, el del principal más la diferencia: ${h.vientoAlt}`);
   const v = f(h, 'viento');
   assert.match(v.detalle, /media de 5 modelos sin el más alto ni el más bajo; el principal solo daba 11 km\/h/);
-  // Las rachas, con el exceso del principal sobre el viento nuevo: nunca por debajo del viento.
-  assert.ok(h.rachaAlt >= h.vientoAlt);
+  // La racha del principal (5, 2 más que su viento) sube con el viento: no se
+  // queda pegada a él.
+  assert.equal(h.racha10, 8);
+  assert.ok(Math.abs(h.rachaAlt - h.vientoAlt - 2) < 1e-9, `${h.rachaAlt} sobre ${h.vientoAlt}`);
+  // Si la mezcla es más floja, la racha del principal no baja (lo prudente).
+  const menos = new Map([[ms, { dispersion: 0, modelos: 3, valores: { ecmwf_ifs025: 1, gfs_seamless: 1, icon_seamless: 1 } }]]);
+  assert.equal(prev({}, {}, { consenso: menos }).actual.racha10, 5);
   // Sin consenso (o con menos de tres modelos), el principal tal cual.
   const solo = prev().actual;
   assert.equal(solo.viento10, 3);

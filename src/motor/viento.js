@@ -71,24 +71,18 @@ export function mezclaViento(valores) {
   return { valor: usados.reduce((s, x) => s + x, 0) / usados.length, n: v.length, recortada: usados.length < v.length };
 }
 
-// Los niveles del modelo principal llevados al viento de consenso a 10 m: el
-// mismo perfil (cuánto más sopla arriba que abajo), con el viento de abajo
-// cambiado. Casi en calma el cociente no vale (se dispara): hasta 2 m/s se
-// usa la ley potencial de terreno abierto.
+// Cuánto cambia el viento a una altura cuando a 10 m cambia 1 m/s: la ley
+// potencial de terreno abierto. No se usa el cociente del modelo (viento de
+// arriba ÷ de abajo): en las noches en calma con viento arriba es de 4 o más,
+// y 2 m/s de diferencia en el suelo se volvían 8 a la altura de vuelo.
+export const pendienteViento = (altura) => (Math.max(2, altura) / 10) ** ALFA;
+
+// Los niveles del modelo principal llevados a otro viento a 10 m (el de
+// consenso, el corregido con el METAR): a cada nivel, su diferencia.
 export function nivelesConMezcla(niveles, v10) {
   const base = niveles?.[10];
   if (!Number.isFinite(v10) || !Number.isFinite(base)) return niveles;
-  const salida = {};
-  for (const h of NIVELES) {
-    const v = niveles[h];
-    if (!Number.isFinite(v)) {
-      salida[h] = v;
-      continue;
-    }
-    const perfil = base >= 2 ? v / base : (h / 10) ** ALFA;
-    salida[h] = Math.max(0, v + (v10 - base) * perfil);
-  }
-  return salida;
+  return Object.fromEntries(NIVELES.map((h) => [h, Number.isFinite(niveles[h]) ? Math.max(0, niveles[h] + (v10 - base) * pendienteViento(h)) : niveles[h]]));
 }
 
 // El viento de un tramo de una hora: los modelos dan el instante en punto, y

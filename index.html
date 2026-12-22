@@ -499,12 +499,13 @@
         <li><strong>Open-Meteo</strong> (previsión y búsqueda de lugares): las coordenadas del punto que consultas, o el texto que buscas.</li>
         <li><strong>ENAIRE</strong> (zonas geográficas UAS): las coordenadas del punto o la zona del mapa que miras.</li>
         <li><strong>OpenStreetMap</strong> (teselas del mapa): qué trozo del mapa se está viendo.</li>
+        <li><strong>METAR</strong> (el viento medido en los aeropuertos): solo el indicativo de los aeropuertos que tienes a menos de 30 km, nunca tus coordenadas. Se piden a un intermediario propio alojado en <strong>Supabase</strong>, que los trae de la NOAA; no guarda nada por su cuenta, pero Supabase, como cualquier servidor, registra las peticiones que recibe; si falla, a <strong>Iowa Environmental Mesonet</strong>, <strong>MET Norway</strong> y <strong>Aviation Weather Center</strong>.</li>
         <li><strong>NOAA SWPC</strong> (índice Kp) y <strong>CelesTrak</strong> (órbitas de satélites): nada tuyo, datos generales.</li>
       </ul>
       <p>Como en cualquier web, esos servicios ven la dirección IP desde la que se pregunta. Tu ubicación (botón del punto de mira) solo se usa en el móvil para poner el lugar; no se guarda en ningún servidor.</p>
       <h3>Aviso legal</h3>
       <p>La previsión es orientativa y puede fallar: la decisión de volar y la responsabilidad del vuelo son siempre del piloto. Las zonas UAS se enseñan tal como las publica ENAIRE y no sustituyen a la consulta oficial en <a href="https://drones.enaire.es/" target="_blank" rel="noopener noreferrer">ENAIRE Drones</a>, ni a los NOTAM, ni a los permisos y coordinaciones que pida cada zona. Cumple siempre la normativa de UAS (UE 2019/947 y la normativa española).</p>
-      <p class="nota">Datos: Open-Meteo (CC BY 4.0), © colaboradores de OpenStreetMap (ODbL), ENAIRE, NOAA SWPC y CelesTrak.</p>
+      <p class="nota">Datos: Open-Meteo (CC BY 4.0), © colaboradores de OpenStreetMap (ODbL), ENAIRE, NOAA (SWPC y Aviation Weather Center), Iowa Environmental Mesonet, MET Norway y CelesTrak.</p>
     </div>
   </dialog>
 

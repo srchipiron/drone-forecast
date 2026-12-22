@@ -1406,7 +1406,7 @@ try {
     assert.match(await fila.textContent(), /Sopla bastante más de lo previsto/);
     await pM.locator('[data-vista="ajustes"]').click();
     await pM.getByRole('button', { name: 'Diagnóstico' }).click();
-    assert.match(await pM.inputValue('#txt-diagnostico'), /METAR LEGT: proxy bloqueada · iem ok · medido 8\.2 m\/s hace \d+ min, modelos 2\.0 → \+6\.2 m\/s/);
+    assert.match(await pM.inputValue('#txt-diagnostico'), /METAR LEGT: proxy bloqueada · iem ok · metno bloqueada · awc bloqueada · medido 8\.2 m\/s hace \d+ min, modelos 2\.0 → \+6\.2 m\/s/);
     await ctxM.close();
   }
 

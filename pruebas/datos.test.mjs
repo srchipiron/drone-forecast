@@ -184,7 +184,6 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   respuestas = {
     'supabase.co/functions/v1/metar': [502, 'NOAA: HTTP 500'],
     'mesonet.agron.iastate.edu/api': [500, {}],
-    'mesonet.agron.iastate.edu/json': [200, { last_ob: {} }],
     'api.met.no': [200, 'LEMD 211000Z 24005KT='],
     'aviationweather.gov': [200, [{ icaoId: 'LEGT', rawOb: raw }]],
     'past_days=1': [200, modelos],
@@ -192,7 +191,7 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   pedidas.length = 0;
   const m = await cargarMetar(40.3, -3.73, 650);
   assert.equal(m.icao, 'LEGT');
-  assert.deepEqual(m.intentos, ['proxy HTTP 502', 'iem HTTP 500', 'iem-json sin METAR', 'metno sin METAR', 'awc ok']);
+  assert.deepEqual(m.intentos, ['proxy HTTP 502', 'iem HTTP 500', 'metno sin METAR reciente', 'awc ok']);
   assert.ok(pedidas.some((u) => u.includes('latitude=40.2940') && u.includes('past_days=1')), 'los modelos, en el aeropuerto');
   const d = leerDescarga({ meteo: respuestaOpenMeteo(), metar: m }, { lat: 40.3, lon: -3.73 });
   assert.equal(d.observacion.estacion.icao, 'LEGT');
@@ -202,7 +201,7 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   // Si ninguna deja (CORS), se dice y no pasa nada.
   respuestas = { 'past_days=1': [200, modelos] };
   const nada = await cargarMetar(40.3, -3.73, 650);
-  assert.deepEqual(nada.intentos, ['proxy bloqueada', 'iem bloqueada', 'iem-json bloqueada', 'metno bloqueada', 'awc bloqueada']);
+  assert.deepEqual(nada.intentos, ['proxy bloqueada', 'iem bloqueada', 'metno bloqueada', 'awc bloqueada']);
   assert.equal(leerDescarga({ meteo: respuestaOpenMeteo(), metar: nada }, { lat: 40.3, lon: -3.73 }).observacion, null);
   // Lejos de todo aeropuerto, ni se intenta.
   pedidas.length = 0;
@@ -210,14 +209,25 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   assert.equal(pedidas.length, 0);
 });
 
-test('METAR: nuestro intermediario va primero y su texto se lee tal cual', async () => {
-  const ahora = new Date();
+test('METAR: nuestro intermediario va primero, con todos los cercanos; vale el primero con dato reciente', async () => {
   const dd = (n) => String(n).padStart(2, '0');
-  const ob = new Date(ahora.getTime() - 10 * 60000);
-  const raw = `METAR LEGT ${dd(ob.getUTCDate())}${dd(ob.getUTCHours())}${dd(ob.getUTCMinutes())}Z 24010KT CAVOK 20/05 Q1018=\n`;
-  respuestas = { 'supabase.co/functions/v1/metar?ids=LEGT': [200, raw], 'past_days=1': [200, { hourly: { time: [] } }] };
+  const raw = (icao, min) => {
+    const ob = new Date(Date.now() - min * 60000);
+    return `METAR ${icao} ${dd(ob.getUTCDate())}${dd(ob.getUTCHours())}${dd(ob.getUTCMinutes())}Z 24010KT CAVOK 20/05 Q1018=\n`;
+  };
+  const t0 = Math.floor(Date.now() / 3600000) * 3600 - 3 * 3600;
+  const horas = Array.from({ length: 6 }, (_, k) => t0 + k * 3600);
+  const modelos = { hourly: { time: horas, wind_speed_10m_a: horas.map(() => 3), wind_speed_10m_b: horas.map(() => 4), wind_speed_10m_c: horas.map(() => 5) } };
+  // Getafe cerró hace tres horas; Cuatro Vientos emite. Y un modelo retirado:
+  // la petición entera se rechaza y se repite con los de siempre.
+  respuestas = { 'supabase.co/functions/v1/metar?ids=LEGT,': [200, raw('LEGT', 180) + raw('LECU', 10)], ukmo_seamless: [400, {}], 'past_days=1': [200, modelos] };
   pedidas.length = 0;
   const m = await cargarMetar(40.3, -3.73, 650);
+  assert.equal(m.icao, 'LECU');
   assert.deepEqual(m.intentos, ['proxy ok']);
+  assert.equal(m.modelo.hourly.time.length, 2, 'se guardan solo las dos horas que hacen falta');
   assert.equal(pedidas.filter((u) => /mesonet|met\.no|aviationweather/.test(u)).length, 0, 'con el primero basta');
+  // Si contesta y ninguno es reciente, no se pregunta a los demás: sale de la misma fuente.
+  respuestas = { 'supabase.co/functions/v1/metar': [200, raw('LEGT', 180)] };
+  assert.deepEqual((await cargarMetar(40.3, -3.73, 650)).intentos, ['proxy sin METAR reciente']);
 });

@@ -38,8 +38,8 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 ## 0.61.0 · 22-12-2026
 
 - **El viento medido en el aeropuerto (METAR):** si hay un aeropuerto a
-  menos de 30 km (y sin más de 300 m de desnivel), la app lee su último
-  METAR y lo compara con lo que daban los modelos allí a esa misma hora. Si
+  menos de 30 km (y sin más de 300 m de desnivel; si el más cercano está
+  cerrado, el siguiente), la app lee su último METAR y lo compara con lo que daban los modelos allí a esa misma hora. Si
   el aeropuerto mide más (o menos) viento, la previsión de tu sitio se
   corrige con esa diferencia: entera ahora, el 37 % a las 3 h y nada a las
   12 h. En «Condiciones ahora» sale «Medido en Getafe: 30 km/h» con lo que
@@ -62,6 +62,9 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   usaba el viento de las 14:00 en punto; si a las 15:00 ya soplaba fuerte,
   no se veía. Ahora cuenta el mayor de los dos, como ya se hacía con las
   rachas. En todos los niveles, en los modelos y en los escenarios.
+- **Menos rojos falsos por viento de noche:** con calma en el suelo y
+  viento arriba, la probabilidad de viento fuerte multiplicaba de más los
+  escenarios (uno de 9 km/h en el suelo salía a 52 a 120 m; ahora, a 32).
 - **La previsión sale antes en un sitio nuevo:** ya no espera a que lleguen
   el acuerdo entre modelos y los escenarios del viento (hasta ocho
   descargas, alguna pesada con datos móviles). En cuanto llega la previsión
@@ -69,7 +72,7 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   modelos», y se afina sola a los pocos segundos. Si ya tenías una
   previsión en pantalla, se espera a tenerlo todo para no cambiarte lo
   completo por algo a medias. Y si la descarga falla, lo sabes al momento.
-- **Más ligera:** la salida y la puesta del sol se calculan con unas 230
+- **Más ligera:** la salida y la puesta del sol se calculan con unas 190
   posiciones del sol al día en vez de 1.440 (y más precisas: al segundo);
   se nota en la agenda y en los favoritos, que calculan muchas previsiones.
   Y la app pide todos sus archivos de una vez al abrirla tras actualizarse.

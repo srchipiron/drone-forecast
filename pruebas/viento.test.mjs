@@ -68,19 +68,17 @@ test('consenso: media de los modelos; con cinco o más, sin el más alto ni el m
   assert.equal(mezclaViento(undefined), null);
 });
 
-test('consenso: los niveles del principal llevados al viento de la mezcla, con su perfil', () => {
+test('consenso: cada nivel del principal, movido por la diferencia a 10 m', () => {
   const n = nivelesConMezcla({ 10: 4, 80: 6, 120: 7, 180: null }, 6);
   assert.equal(n[10], 6);
-  assert.ok(Math.abs(n[80] - 9) < 1e-9, 'mismo cociente que el principal (6/4)');
-  assert.ok(Math.abs(n[120] - 10.5) < 1e-9);
+  assert.ok(Math.abs(n[120] - (7 + 2 * 12 ** 0.14)) < 1e-9, 'la diferencia (2) crece con la altura como en terreno abierto');
   assert.equal(n[180], null, 'lo que no había sigue sin estar');
-  // Casi en calma el cociente se dispara: ley potencial.
-  const c = nivelesConMezcla({ 10: 0.5, 80: 3, 120: 3, 180: 3 }, 4);
-  assert.equal(c[10], 4);
-  // (3 + 3,5 · 12^0,14 ≈ 8; con el cociente 4/0,5 serían 24.)
-  assert.ok(c[120] > 4 && c[120] < 9, `en calma, sin dispararse: ${c[120]}`);
+  // Noche con calma abajo y viento arriba: 2 m/s más en el suelo no pueden
+  // ser 8 más a la altura de vuelo (con el cociente 8/2 salían 16).
+  const noche = nivelesConMezcla({ 10: 2, 80: 7, 120: 8, 180: 9 }, 4);
+  assert.ok(noche[120] > 10 && noche[120] < 11, `${noche[120]}`);
   // Si la mezcla es más floja, nunca por debajo de cero.
-  assert.ok(Object.values(nivelesConMezcla({ 10: 1, 80: 9, 120: 9, 180: 9 }, 0)).every((v) => v >= 0));
+  assert.ok(Object.values(nivelesConMezcla({ 10: 5, 80: 5, 120: 5, 180: 5 }, 0)).every((v) => v >= 0));
   assert.equal(nivelesConMezcla(niv, null), niv, 'sin mezcla, el principal tal cual');
 });
 

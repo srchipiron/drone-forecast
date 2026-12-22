@@ -15,10 +15,13 @@ const NUDO = 0.514444;
 const HORA = 3600000;
 
 // Aeropuertos y bases con METAR en España, Gibraltar y Melilla:
-// [ICAO, nombre, lat, lon, altitud en m] (AIP de ENAIRE, redondeado).
+// [ICAO, nombre, lat, lon, altitud en m], contrastados con OurAirports y
+// OpenFlights. Los que cierran de noche no emiten: por eso se piden varios.
+// Cuatro Vientos y Logroño salen con dos indicativos según la fuente.
 export const ESTACIONES = [
   ['LEMD', 'Madrid-Barajas', 40.472, -3.561, 609],
   ['LEVS', 'Madrid-Cuatro Vientos', 40.371, -3.785, 687],
+  ['LECU', 'Madrid-Cuatro Vientos', 40.371, -3.785, 692],
   ['LETO', 'Torrejón', 40.497, -3.446, 617],
   ['LEGT', 'Getafe', 40.294, -3.724, 620],
   ['LEBL', 'Barcelona', 41.297, 2.078, 4],
@@ -53,6 +56,7 @@ export const ESTACIONES = [
   ['LEZG', 'Zaragoza', 41.666, -1.042, 263],
   ['LEHC', 'Huesca', 42.076, -0.316, 541],
   ['LELO', 'Logroño', 42.461, -2.322, 353],
+  ['LERJ', 'Logroño', 42.461, -2.322, 354],
   ['LEPP', 'Pamplona', 42.77, -1.646, 459],
   ['LEVT', 'Vitoria', 42.883, -2.724, 513],
   ['LEBB', 'Bilbao', 43.301, -2.911, 42],
@@ -76,25 +80,22 @@ export const ESTACIONES = [
   ['GEML', 'Melilla', 35.28, -2.956, 47],
 ].map(([icao, nombre, lat, lon, altitud]) => ({ icao, nombre, lat, lon, altitud }));
 
-// Hasta dónde vale lo que mide un aeropuerto. La OMM (Guía de instrumentos,
-// anexo 1.D) da a una estación de viento una representatividad de unos
-// pocos km en terreno complicado y de decenas en llano: 30 km es el término
-// medio. Y con más de 300 m de desnivel el aeropuerto está en otro «piso»
-// del viento (por encima o por debajo de una inversión): no vale.
+// Los límites de abajo son criterio propio, prudente y sin calibrar con
+// observaciones: si los datos dicen otra cosa, se cambian.
+// Un viento medido dice poco a decenas de km o en otro piso del relieve (por
+// encima o por debajo de una inversión): 30 km y 300 m de desnivel.
 export const RADIO_KM = 30;
 export const DESNIVEL_MAX = 300;
 // Un METAR se emite cada media hora (o cada hora): con más de 90 minutos es
 // que falta alguno y ya no dice cómo está ahora.
 export const VIGENCIA = 90 * 60000;
-// Cuánto dura la corrección: e-folding de 3 h (en 3 h queda el 37 %, en 6 h
-// el 14 %, a las 12 h nada). El error de un modelo en un sitio se parece a
-// sí mismo unas pocas horas; el LAMP de la NOAA deja de notar la observación
-// hacia las 6-12 h.
+// Cuánto dura la corrección: se va con una exponencial de 3 h (en 3 h queda
+// el 37 %, en 6 h el 14 %, a las 12 h nada). El error de un modelo en un sitio
+// se parece a sí mismo unas pocas horas, no un día entero.
 export const TAU_H = 3;
 export const HORAS_MAX = 12;
-// Que el aeropuerto mida 3 m/s más de lo que daban los modelos es mucho: el
-// error típico del viento a 10 m en las primeras horas ronda los 2 m/s
-// (verificación de ECMWF y AEMET), y 3 ya es 1,5 veces eso.
+// 3 m/s (11 km/h) más de lo que daban los modelos: cerca de un tercio del
+// límite de un dron pequeño. Merece un aviso aunque la corrección ya lo sume.
 export const SE_QUEDA_CORTO = 3;
 
 export function distanciaKm(a, b) {
@@ -104,35 +105,29 @@ export function distanciaKm(a, b) {
   return 6371 * Math.hypot(x, y);
 }
 
-/** La estación más cercana que vale para el sitio, o null. */
-export function estacionCercana(lat, lon, elevacion = null) {
-  let mejor = null;
-  for (const e of ESTACIONES) {
-    const km = distanciaKm({ lat, lon }, e);
-    if (km > RADIO_KM) continue;
-    if (Number.isFinite(elevacion) && Math.abs(elevacion - e.altitud) > DESNIVEL_MAX) continue;
-    if (!mejor || km < mejor.km) mejor = { ...e, km };
-  }
-  return mejor;
+/** Las estaciones que valen para el sitio, de la más cercana a la más lejana. */
+export function estacionesCercanas(lat, lon, elevacion = null, max = 5) {
+  return ESTACIONES.map((e) => ({ ...e, km: distanciaKm({ lat, lon }, e) }))
+    .filter((e) => e.km <= RADIO_KM && !(Number.isFinite(elevacion) && Math.abs(elevacion - e.altitud) > DESNIVEL_MAX))
+    .sort((a, b) => a.km - b.km)
+    .slice(0, max);
 }
 
 export const PROXY_METAR = 'https://xaqslurfikonzbesmyru.supabase.co/functions/v1/metar';
 
-// Las fuentes, en orden: la primera que responda con un METAR de la estación
-// vale. No se ha podido comprobar desde el entorno de desarrollo cuál deja
-// leer desde el navegador (CORS): por eso son varias.
-// - Iowa Environmental Mesonet (Universidad Estatal de Iowa): recoge los
-//   METAR de todo el mundo y declara CORS abierto.
-// - MET Norway (api.met.no): METAR de aeropuertos de todo el mundo, en texto.
-// - Aviation Weather Center de la NOAA: la fuente original.
+// Nuestro intermediario (supabase/functions/metar): pide los METAR a la NOAA,
+// que no deja leerlos desde el navegador, y los devuelve con la cabecera
+// CORS. Solo aeropuertos de España, Gibraltar y Melilla; varios de una vez.
+export const urlProxyMetar = (icaos) => `${PROXY_METAR}?ids=${icaos.join(',')}`;
+
+// Si el intermediario falla, estas a la vez, solo con la estación más
+// cercana. No se ha podido comprobar cuál deja leer desde el navegador.
 export const FUENTES_METAR = [
-  // La nuestra: una función de Supabase que pide el METAR a la NOAA y lo
-  // devuelve con la cabecera CORS (supabase/functions/metar). Solo sirve
-  // aeropuertos de España, Gibraltar y Melilla.
-  { id: 'proxy', url: (icao) => `${PROXY_METAR}?ids=${icao}` },
+  // Iowa Environmental Mesonet: METAR de todo el mundo; declara CORS abierto.
   { id: 'iem', url: (icao) => `https://mesonet.agron.iastate.edu/api/1/currents.json?station=${icao}` },
-  { id: 'iem-json', url: (icao) => `https://mesonet.agron.iastate.edu/json/current.py?station=${icao}&network=${icao.startsWith('LX') ? 'GI__ASOS' : 'ES__ASOS'}` },
+  // MET Norway: METAR de aeropuertos de todo el mundo, en texto.
   { id: 'metno', url: (icao) => `https://api.met.no/weatherapi/tafmetar/1.0/metar.txt?icao=${icao}` },
+  // Aviation Weather Center de la NOAA: la fuente original.
   { id: 'awc', url: (icao) => `https://aviationweather.gov/api/data/metar?ids=${icao}&format=json` },
 ];
 
@@ -144,11 +139,13 @@ export const FUENTES_METAR = [
  */
 export function leerTextoMetar(texto, icao, ahora) {
   if (typeof texto !== 'string') return null;
-  const re = new RegExp(`\\b${icao}\\s+(\\d{2})(\\d{2})(\\d{2})Z\\b([^=\\n]*)`, 'g');
+  const re = new RegExp(`\\b${icao}\\s+(\\d{2})(\\d{2})(\\d{2})Z\\b([^="\\n]*)`, 'g');
   let ultimo = null;
   for (const m of texto.matchAll(re)) {
     const ms = fechaMetar(+m[1], +m[2], +m[3], ahora);
-    const w = /\b(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)\b/.exec(m[4]);
+    // El viento va justo detrás de la hora. Buscarlo más allá cogería el de un
+    // pronóstico (TEMPO, un TAF) cuando la estación no lo mide (/////KT).
+    const w = /^\s+(?:(?:AUTO|COR)\s+)*(\d{3}|VRB)(\d{2,3})(?:G(\d{2,3}))?(KT|MPS)\b/.exec(m[4]);
     if (ms === null || !w) continue;
     const f = w[4] === 'KT' ? NUDO : 1;
     const viento = +w[2] * f;
@@ -241,6 +238,17 @@ export function leerMetar(cuerpo, icao, ahora) {
 
 // ---------- Lo que daban los modelos en el aeropuerto ----------
 
+// El tramo [i, i+1] de la respuesta en el que cae ms, o -1.
+const tramoDe = (h, ms) => (Array.isArray(h?.time) ? h.time.findIndex((x, k) => x * 1000 <= ms && h.time[k + 1] * 1000 > ms) : -1);
+
+/** De la respuesta de los modelos, solo las dos horas que rodean a ms: lo que se guarda en el móvil. */
+export function recortarModelo(json, ms) {
+  const h = json?.hourly;
+  const i = tramoDe(h, ms);
+  if (i < 0) return null;
+  return { hourly: Object.fromEntries(Object.entries(h).filter(([k, s]) => Array.isArray(s) && (k === 'time' || k.startsWith('wind_speed_10m_'))).map(([k, s]) => [k, s.slice(i, i + 2)])) };
+}
+
 /**
  * El viento de consenso a 10 m en el aeropuerto a la hora del METAR, de la
  * respuesta del acuerdo entre modelos (urlConsenso) pedida allí: cada modelo
@@ -248,18 +256,13 @@ export function leerMetar(cuerpo, icao, ahora) {
  */
 export function modeloEnEstacion(json, ms) {
   const h = json?.hourly;
-  if (!h || !Array.isArray(h.time) || !Number.isFinite(ms)) return null;
-  const t = h.time.map((x) => x * 1000);
-  const i = t.findIndex((x, k) => x <= ms && t[k + 1] > ms);
+  const i = Number.isFinite(ms) ? tramoDe(h, ms) : -1;
   if (i < 0) return null;
-  const f = (ms - t[i]) / (t[i + 1] - t[i]);
+  const f = (ms / 1000 - h.time[i]) / (h.time[i + 1] - h.time[i]);
   const valores = {};
   for (const [k, serie] of Object.entries(h)) {
     const m = /^wind_speed_10m_(.+)$/.exec(k);
-    if (!m || !Array.isArray(serie)) continue;
-    const a = serie[i];
-    const b = serie[i + 1];
-    if (valido(a) && valido(b)) valores[m[1]] = a + (b - a) * f;
+    if (m && valido(serie?.[i]) && valido(serie?.[i + 1])) valores[m[1]] = serie[i] + (serie[i + 1] - serie[i]) * f;
   }
   return mezclaViento(valores)?.valor ?? null;
 }
@@ -278,7 +281,8 @@ export function observacion({ estacion, ob, modelo10, fuente }, ahora) {
 
 /** Cuánto de la diferencia se suma a la hora que empieza en ms (de 1 a 0). */
 export function pesoObservacion(obs, ms) {
-  if (!obs) return 0;
+  // Las horas que ya habían acabado al salir el METAR no se tocan.
+  if (!obs || ms + HORA <= obs.ms) return 0;
   // Desde el METAR hasta el principio del tramo: el de ahora, entero.
   const horas = Math.max(0, (ms - obs.ms) / HORA);
   if (horas > HORAS_MAX) return 0;

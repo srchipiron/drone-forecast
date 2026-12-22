@@ -192,6 +192,8 @@ async function descargar() {
     // algo a medias.
     if (!estado.meteo && conConsenso) {
       Object.assign(estado, leerDescarga({ meteo }, estado.lugar), { descargado: Date.now(), desdeCache: false, afinando: true });
+      // Guardada ya: si se cierra la app antes de que llegue el resto, queda.
+      almacen.guardarCache({ lat, lon, guardado: estado.descargado, meteo });
       pintar();
     }
     const crudo = { meteo, ...(await resto) };

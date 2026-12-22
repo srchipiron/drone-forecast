@@ -8,7 +8,7 @@ import { urlRejillaTiempo, veredictosRejilla } from '../motor/rejilla.js';
 import { MODELOS_SEGUROS, leerBusqueda, leerConsenso, leerPrevision, sumarAlConsenso, urlBusqueda, urlConsenso, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
 import { MODELOS_CONJUNTO, URLS_WN3, WN3, leerConjuntos, leerWN3, urlConjunto, urlWN3 } from '../motor/conjunto.js';
 import { leerRelieve, urlRelieve } from '../motor/relieve.js';
-import { ESTACIONES, FUENTES_METAR, distanciaKm, estacionCercana, leerMetar, modeloEnEstacion, observacion } from '../motor/metar.js';
+import { ESTACIONES, FUENTES_METAR, VIGENCIA, distanciaKm, estacionesCercanas, leerMetar, modeloEnEstacion, observacion, recortarModelo, urlProxyMetar } from '../motor/metar.js';
 import { antiguedadDias, desdeOMM, satValido } from '../motor/satelites.js';
 import { almacen } from './almacen.js';
 
@@ -51,35 +51,46 @@ async function pedirTexto(url, ms) {
   return r.text();
 }
 
+const falloMetar = (id, e) => `${id} ${/HTTP/.test(e?.message) ? e.message : e?.name === 'TimeoutError' ? 'no contesta' : 'bloqueada'}`;
+
 /**
- * El METAR del aeropuerto cercano (metar.js) y lo que daban los modelos
- * allí. Cada fuente, en orden, hasta que una trae un METAR de la estación;
- * lo que pasó con cada una queda en `intentos` (para el Diagnóstico).
- * Nunca falla: sin estación o sin METAR, lo dice.
+ * El METAR de un aeropuerto cercano (metar.js) y lo que daban los modelos
+ * allí. Primero nuestro intermediario, con todos los cercanos de una vez (el
+ * primero con un dato reciente vale); si falla, las demás fuentes a la vez con
+ * el más cercano. Como mucho 8 s cada paso: lo demás de la previsión espera.
+ * Lo que pasó con cada fuente queda en `intentos` (para el Diagnóstico).
  */
 export async function cargarMetar(lat, lon, elevacion) {
-  const est = estacionCercana(lat, lon, Number.isFinite(elevacion) ? elevacion : null);
-  if (!est) return { icao: null, intentos: [] };
+  const cerca = estacionesCercanas(lat, lon, Number.isFinite(elevacion) ? elevacion : null);
+  if (!cerca.length) return { icao: null, intentos: [] };
+  const intentos = [];
+  const reciente = (cuerpo, est) => {
+    const ob = leerMetar(cuerpo, est.icao, Date.now());
+    return ob && Date.now() - ob.ms <= VIGENCIA ? { est, ob, cuerpo: cuerpo.slice(0, 5000) } : null;
+  };
+  let hallado = null;
+  try {
+    const cuerpo = await pedirTexto(urlProxyMetar(cerca.map((e) => e.icao)), 8000);
+    for (const est of cerca) if ((hallado = reciente(cuerpo, est))) break;
+    intentos.push(hallado ? 'proxy ok' : 'proxy sin METAR reciente');
+    if (hallado) hallado.fuente = 'proxy';
+  } catch (e) {
+    intentos.push(falloMetar('proxy', e));
+    const r = await Promise.allSettled(FUENTES_METAR.map((f) => pedirTexto(f.url(cerca[0].icao), 8000)));
+    r.forEach((x, i) => {
+      const { id } = FUENTES_METAR[i];
+      const h = x.status === 'fulfilled' ? reciente(x.value, cerca[0]) : null;
+      if (h && !hallado) hallado = { ...h, fuente: id };
+      intentos.push(x.status === 'rejected' ? falloMetar(id, x.reason) : `${id} ${h ? 'ok' : 'sin METAR reciente'}`);
+    });
+  }
+  if (!hallado) return { icao: cerca[0].icao, intentos };
   // Lo de los modelos en el aeropuerto, con el día de ayer (un METAR de las
   // 23:50 cae antes de las 00:00 de hoy, que es donde empieza la previsión).
-  const modelo = pedir(`${urlConsenso(est.lat, est.lon)}&past_days=1`, 20000).catch(() => null);
-  const intentos = [];
-  let hallado = null;
-  for (const f of FUENTES_METAR) {
-    try {
-      const cuerpo = await pedirTexto(f.url(est.icao), 8000);
-      if (leerMetar(cuerpo, est.icao, Date.now())) {
-        hallado = { fuente: f.id, cuerpo: cuerpo.slice(0, 20000) };
-        intentos.push(`${f.id} ok`);
-        break;
-      }
-      intentos.push(`${f.id} sin METAR`);
-    } catch (e) {
-      // «Failed to fetch» sin código: el navegador la bloquea (CORS) o no hay red.
-      intentos.push(`${f.id} ${/HTTP/.test(e?.message) ? e.message : 'bloqueada'}`);
-    }
-  }
-  return { icao: est.icao, intentos, ...(hallado ?? {}), modelo: hallado ? await modelo : null };
+  const { est, ob, cuerpo, fuente } = hallado;
+  const modelo = recortarModelo(await cargarConsenso(est.lat, est.lon, { extra: '&past_days=1', ms: 10000 }).catch(() => null), ob.ms);
+  if (!modelo) intentos.push('sin los modelos de allí');
+  return { icao: est.icao, intentos, fuente, cuerpo, modelo };
 }
 
 /** La observación lista para construirPrevision (o null), con la hora de ahora. */
@@ -154,12 +165,12 @@ async function cargarWN3(lat, lon) {
 // El acuerdo entre modelos va en una sola petición: si Open-Meteo rechaza un
 // modelo (lo retira o le cambia el nombre), se rechaza entera. Entonces se
 // pide otra vez solo con los de siempre.
-async function cargarConsenso(lat, lon) {
+async function cargarConsenso(lat, lon, { extra = '', ms = 20000 } = {}) {
   try {
-    return await pedir(urlConsenso(lat, lon), 20000);
+    return await pedir(urlConsenso(lat, lon) + extra, ms);
   } catch (e) {
     if (!/HTTP 400/.test(e?.message)) throw e;
-    return pedir(urlConsenso(lat, lon, MODELOS_SEGUROS), 20000);
+    return pedir(urlConsenso(lat, lon, MODELOS_SEGUROS) + extra, ms);
   }
 }
 

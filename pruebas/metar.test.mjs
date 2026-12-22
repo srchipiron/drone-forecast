@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ESTACIONES, HORAS_MAX, TAU_H, VIGENCIA, estacionCercana, leerMetar, leerTextoMetar, modeloEnEstacion, observacion, pesoObservacion } from '../src/motor/metar.js';
+import { ESTACIONES, HORAS_MAX, TAU_H, VIGENCIA, estacionesCercanas, leerMetar, leerTextoMetar, modeloEnEstacion, observacion, pesoObservacion, recortarModelo } from '../src/motor/metar.js';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
 import { AHORA, LUGAR, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
@@ -22,6 +22,10 @@ test('METAR: el viento del texto, en m/s; calma, variable y en m/s', () => {
   assert.equal(leerTextoMetar('LEMD 210800Z /////KT CAVOK=', 'LEMD', AHORA), null);
   assert.equal(leerTextoMetar(RAW, 'LEBL', AHORA), null);
   assert.equal(leerTextoMetar('LEMD 211000Z 24012KT=', 'LEMD', AHORA), null, 'las 10:00 aún no han llegado');
+  // La estación no mide el viento y el texto trae un pronóstico: no es una medida.
+  assert.equal(leerTextoMetar('METAR LEMD 210800Z AUTO /////KT 9999 TEMPO 27025G40KT=', 'LEMD', AHORA), null);
+  assert.equal(leerTextoMetar('TAF LEMD 210800Z 2109/2215 24030KT CAVOK=', 'LEMD', AHORA), null);
+  assert.equal(leerTextoMetar('METAR LEMD 210800Z AUTO 24010KT=', 'LEMD', AHORA).dir, 240);
   // Varios: el último. Y el del día 31 leído el 1 del mes siguiente.
   const dos = leerTextoMetar('LEMD 210730Z 24005KT=\nLEMD 210800Z 24012KT=', 'LEMD', AHORA);
   assert.equal(dos.ms, Date.parse('2026-06-21T08:00:00Z'));
@@ -46,6 +50,7 @@ test('METAR: de cualquier fuente (JSON con el texto, JSON con campos sueltos o t
   assert.equal(leerMetar('{"data":[{"station":"LEMD","utc_valid":"2026-06-21T08:00:00Z","sknt":400}]}', 'LEMD', AHORA), null);
 });
 
+const estacionCercana = (...a) => estacionesCercanas(...a)[0] ?? null;
 test('METAR: la estación más cercana, a menos de 30 km y sin mucho desnivel', () => {
   assert.equal(estacionCercana(40.3, -3.73).icao, 'LEGT', 'Getafe');
   assert.ok(estacionCercana(40.3, -3.73).km < 2);
@@ -53,6 +58,9 @@ test('METAR: la estación más cercana, a menos de 30 km y sin mucho desnivel', 
   assert.equal(estacionCercana(39.5, -4.8), null, 'en mitad de La Mancha no hay');
   // En Colmenar Viejo (1.000 m) Barajas (609 m) queda a 28 km, pero 400 m más abajo.
   assert.equal(estacionCercana(40.66, -3.77, 1000)?.icao ?? null, null, 'desde la sierra, Barajas está en otro piso del viento');
+  // Varias y por orden: si la primera no emite, valen las otras.
+  const madrid = estacionesCercanas(40.4, -3.7, 650);
+  assert.ok(madrid.length > 1 && madrid.length <= 5 && madrid.every((e, i) => !i || e.km >= madrid[i - 1].km));
   assert.equal(new Set(ESTACIONES.map((e) => e.icao)).size, ESTACIONES.length, 'sin repetidas');
   for (const e of ESTACIONES) assert.match(e.icao, /^[A-Z]{4}$/);
 });
@@ -62,6 +70,12 @@ test('METAR: lo que daban los modelos en el aeropuerto a la hora del METAR', () 
   const json = { hourly: { time: [t0, t0 + 3600, t0 + 7200], wind_speed_10m_a: [2, 4, 9], wind_speed_10m_b: [3, 5, 9], wind_speed_10m_c: [4, 6, 9], wind_gusts_10m_a: [9, 9, 9] } };
   // A las 07:30: a 3, b 4, c 5 → media 4.
   assert.equal(modeloEnEstacion(json, Date.parse('2026-06-21T07:30:00Z')), 4);
+  // Recortado a las dos horas que hacen falta, da lo mismo.
+  const corto = recortarModelo(json, Date.parse('2026-06-21T07:30:00Z'));
+  assert.deepEqual(Object.keys(corto.hourly), ['time', 'wind_speed_10m_a', 'wind_speed_10m_b', 'wind_speed_10m_c']);
+  assert.equal(corto.hourly.time.length, 2);
+  assert.equal(modeloEnEstacion(corto, Date.parse('2026-06-21T07:30:00Z')), 4);
+  assert.equal(recortarModelo(json, Date.parse('2026-06-21T12:00:00Z')), null);
   assert.equal(modeloEnEstacion(json, Date.parse('2026-06-21T12:00:00Z')), null, 'fuera de la previsión');
   assert.equal(modeloEnEstacion({ hourly: { time: [t0, t0 + 3600], wind_speed_10m_a: [1, 2] } }, t0 * 1000), null, 'con un modelo no hay mezcla');
   assert.equal(modeloEnEstacion(null, AHORA), null);
@@ -88,7 +102,8 @@ test('METAR en la previsión: corrige el viento de las próximas horas y lo dice
   const sin = construirPrevision({ meteo, lugar: LUGAR, ajustes: { dron: 'mini4pro' }, ahora: AHORA });
   const h = p.actual;
   assert.equal(h.viento10, 9, 'ahora: lo medido');
-  assert.ok(Math.abs(h.vientoAlt - 9 * 1.4) < 1e-9, 'a tu altura, con el perfil del modelo');
+  assert.ok(Math.abs(h.vientoAlt - (4.2 + 6 * 12 ** 0.14)) < 1e-9, 'a tu altura, la diferencia también');
+  assert.equal(p.horas.find((x) => x.ms === h.ms - 2 * 3600000).viento10, 3, 'las horas pasadas no se reescriben');
   assert.ok(h.racha10 >= 14, 'la racha medida, al menos');
   const f = h.factores.find((x) => x.id === 'observado');
   assert.equal(f.estado, 'precaucion', 'mide 6 m/s más: los modelos se quedan cortos');

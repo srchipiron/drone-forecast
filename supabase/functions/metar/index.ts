@@ -5,13 +5,14 @@
 // devuelve con la cabecera. Solo eso:
 // - solo METAR (texto), y solo de aeropuertos de España, Gibraltar y Melilla
 //   (indicativos LE**, GC**, GE**, LX**): no es un proxy abierto;
-// - sin datos del usuario, sin claves y sin guardar nada;
+// - sin claves y sin guardar nada (Supabase sí registra las peticiones);
 // - con caché de 5 minutos (un METAR sale cada 30).
 //
 // Se despliega a mano (MCP de Supabase o `supabase functions deploy metar
 // --no-verify-jwt`). La app la usa como una fuente más (src/motor/metar.js).
 
-const ICAO = /^(LE|GC|GE|LX)[A-Z]{2}$/;
+// De uno a cinco indicativos separados por comas.
+const ICAO = /^(LE|GC|GE|LX)[A-Z]{2}(,(LE|GC|GE|LX)[A-Z]{2}){0,4}$/;
 const CABECERAS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET, OPTIONS',
@@ -26,7 +27,7 @@ Deno.serve(async (req: Request) => {
   try {
     const r = await fetch(`https://aviationweather.gov/api/data/metar?ids=${icao}&format=raw&hours=2`, {
       headers: { 'user-agent': 'drone-forecast (https://github.com/srchipiron/drone-forecast)' },
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(6000),
     });
     if (!r.ok && r.status !== 204) return new Response(`NOAA: HTTP ${r.status}`, { status: 502, headers: CABECERAS });
     const texto = r.status === 204 ? '' : (await r.text()).slice(0, 5000);

@@ -14,7 +14,7 @@ import { antiguedadDias, contarVisibles } from './satelites.js';
 import { irradianciaPanel } from './irradiancia.js';
 import { evaluarHora } from './veredicto.js';
 import { mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
-import { mezclaViento, nivelesConMezcla, rachaEnAltura, vientoEnAltura } from './viento.js';
+import { mezclaViento, nivelesConMezcla, pendienteViento, rachaEnAltura, vientoEnAltura } from './viento.js';
 
 export const AJUSTES_INICIALES = {
   // Para qué se usa la app: volar un dron o ir en moto (semáforo y pantallas distintos).
@@ -134,11 +134,14 @@ function sumaPrevia(horas, k, n) {
   return alguna ? s : k === 0 ? 0 : null;
 }
 
-// La racha a 10 m con la corrección del METAR: se mueve como el viento, y en
-// el tramo del METAR no baja de la racha que midió.
-function rachaObservada(h, ajuste, obs) {
-  let r = Number.isFinite(h.racha10) ? Math.max(0, h.racha10 + ajuste) : h.racha10;
-  if (obs && Number.isFinite(obs.racha) && obs.ms >= h.ms - 3600000 && obs.ms < h.ms + 3600000) r = Math.max(Number.isFinite(r) ? r : 0, obs.racha);
+// La racha a 10 m cuando se corrige el viento. Si la mezcla de modelos lo
+// sube, la racha del principal sube lo mismo (si no, quedaría por debajo del
+// viento medio); si lo baja, se deja, que es lo prudente. La corrección del
+// METAR la mueve en los dos sentidos: es una medida. Y en el tramo del METAR
+// no baja de la racha medida.
+function rachaCorregida(h, mezcla, ajuste, obs) {
+  let r = Number.isFinite(h.racha10) ? Math.max(0, h.racha10 + Math.max(0, mezcla || 0) + ajuste) : h.racha10;
+  if (ajuste && Number.isFinite(obs.racha) && obs.ms >= h.ms - 3600000 && obs.ms < h.ms + 3600000) r = Math.max(Number.isFinite(r) ? r : 0, obs.racha);
   return r;
 }
 
@@ -193,15 +196,14 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
           niveles: nivelesConMezcla(original.niveles, Number.isFinite(v10) ? Math.max(0, v10) : null),
           // La racha se mueve con el viento; y en la hora del METAR, nunca
           // por debajo de la racha medida.
-          racha10: rachaObservada(original, ajuste, observacion),
+          racha10: rachaCorregida(original, mezcla ? mezcla.valor - original.niveles[10] : 0, ajuste, observacion),
         }
       : original;
     const modelo = vientoEnAltura(base.niveles, altitud);
     const viento = { ...modelo, valor: Number.isFinite(modelo.valor) ? modelo.valor * fOro : modelo.valor };
     const h = {
       ...base,
-      // Lo que decía el modelo principal solo, para enseñarlo al lado.
-      nivelesModelo: original.niveles,
+      // La mezcla y, para enseñarlo al lado, lo que decía el principal solo.
       mezcla: mezcla && { ...mezcla, principal10: original.niveles[10] },
       observado: ajuste ? { ...observacion, peso, ajuste, edadMin: Math.round((ahora - observacion.ms) / 60000) } : null,
       viento10: base.niveles[10],
@@ -231,13 +233,13 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
       ...(cons ?? { dispersion: null, modelos: 0 }),
       // Los escenarios del conjunto a la altura de vuelo; la probabilidad se
       // saca en el factor, con el límite del dron que se esté mirando.
-      escenarios: moto ? null : escenariosEnAltura(desplazar(conjunto.get(base.ms), ajuste), base.niveles[10], viento.valor, base.racha10),
+      escenarios: moto ? null : escenariosEnAltura(desplazar(conjunto.get(base.ms), ajuste), base.niveles[10], viento.valor, base.racha10, pendienteViento(altitud) * fOro),
     };
     // La peor racha de los modelos, llevada a la altura de vuelo como la
     // principal (mismo exceso sobre el viento medio que a 10 m).
     const rachasM = Object.entries(h.rachas ?? {});
     h.rachaModelos = rachasM.length
-      ? rachasM.map(([modelo, g]) => ({ modelo, valor: rachaEnAltura(g, base.niveles[10], viento.valor) })).reduce((a, b) => (b.valor > a.valor ? b : a))
+      ? rachasM.map(([modelo, g]) => ({ modelo, valor: rachaEnAltura(Math.max(0, g + ajuste), base.niveles[10], viento.valor) })).reduce((a, b) => (b.valor > a.valor ? b : a))
       : null;
     return { ...h, ...evaluarHora(h, ctx) };
   });

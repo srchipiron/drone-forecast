@@ -36,7 +36,7 @@ export function posicionSol(ms, lat, lon) {
 
 // Salida y puesta (sol a -0,833°) y hora dorada dentro de [desde, desde+24h).
 // Se muestrea cada 10 minutos (funciona también sin salida ni puesta) y cada
-// cruce se afina por bisección hasta el segundo: unas 230 posiciones del sol
+// cruce se afina por bisección hasta el segundo: unas 190 posiciones del sol
 // por día en vez de las 1.440 de muestrear cada 2 minutos, y más precisión.
 // En 10 minutos el sol no cruza un umbral dos veces salvo rozándolo cerca del
 // polo, donde la hora exacta de ese roce no le importa a nadie.

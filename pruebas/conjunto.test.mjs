@@ -69,15 +69,18 @@ test('conjunto: tres modelos juntos; si uno no llega, los otros; lo guardado por
   assert.equal(leerConjuntos(null).size, 0);
 });
 
-test('conjunto: a la altura de vuelo con el perfil de la principal', () => {
-  const [alt] = escenariosEnAltura([{ modelo: 'icon_seamless', vientos: [4, 8], rachas: [6, null] }], 4, 6);
+test('conjunto: a la altura de vuelo, lo que cada escenario se aparta de la principal', () => {
+  const [alt] = escenariosEnAltura([{ modelo: 'icon_seamless', vientos: [4, 8], rachas: [6, null] }], 4, 6, null, 1.5);
   assert.deepEqual(alt.vientos, [6, 12]);
   assert.deepEqual(alt.rachas, [8, null], 'mismo exceso de racha que a 10 m');
   // Un modelo sin rachas toma el exceso de racha de la principal (7 − 4 = 3).
-  const [sin] = escenariosEnAltura([{ modelo: 'x', vientos: [4, 8], rachas: [null, null] }], 4, 6, 7);
+  const [sin] = escenariosEnAltura([{ modelo: 'x', vientos: [4, 8], rachas: [null, null] }], 4, 6, 7, 1.5);
   assert.deepEqual(sin.rachas, [9, 15]);
-  // En calma el cociente no se dispara.
-  assert.deepEqual(escenariosEnAltura([{ modelo: 'x', vientos: [5], rachas: [7] }], 0.2, 0.5)[0].vientos, [5]);
+  // Noche en calma con viento arriba (1,2 abajo, 7 a 120 m): un escenario con
+  // 1,3 m/s más abajo no puede volverse el doble arriba (daba 14,6).
+  const [noche] = escenariosEnAltura([{ modelo: 'x', vientos: [2.5], rachas: [null] }], 1.2, 7);
+  assert.ok(noche.vientos[0] > 8 && noche.vientos[0] < 9.5, `${noche.vientos[0]}`);
+  assert.deepEqual(escenariosEnAltura([{ modelo: 'x', vientos: [5], rachas: [7] }], null, null)[0].vientos, [5], 'sin principal, tal cual');
   assert.equal(escenariosEnAltura(undefined, 4, 6), null);
 });
 

@@ -4,32 +4,40 @@
 //
 // Lo que no cambia de un sitio a otro a esta escala (unos 30 km) no se pide
 // por celda: los satélites (sin órbitas aquí el factor queda «sin dato» y
-// no decide) y el Kp (el mismo para todos).
+// no decide) y el Kp (el mismo para todos). Tampoco el relieve ni los
+// escenarios, que en la pantalla sí cuentan.
 
-import { VARIABLES, leerPrevision } from './meteo.js';
+import { MODELOS_CONSENSO, VARIABLES, leerConsenso, leerPrevision } from './meteo.js';
 import { construirPrevision } from './prevision.js';
 
 const BASE = 'https://api.open-meteo.com/v1/forecast';
 
-/** Una petición con el tiempo de todos los puntos (dos días bastan). */
-export function urlRejillaTiempo(puntos) {
+const url = (puntos, resto) => {
   const lat = puntos.map((p) => p.lat.toFixed(3)).join(',');
   const lon = puntos.map((p) => p.lon.toFixed(3)).join(',');
-  return `${BASE}?latitude=${lat}&longitude=${lon}&hourly=${VARIABLES.join(',')}&wind_speed_unit=ms&timezone=auto&timeformat=unixtime&forecast_days=2`;
-}
+  return `${BASE}?latitude=${lat}&longitude=${lon}&${resto}&wind_speed_unit=ms&timezone=auto&timeformat=unixtime&forecast_days=2`;
+};
+
+/** Una petición con el tiempo de todos los puntos (dos días bastan). */
+export const urlRejillaTiempo = (puntos) => url(puntos, `hourly=${VARIABLES.join(',')}`);
+
+/** Y otra con el viento de cada modelo: el mapa, con la misma media que la pantalla. */
+export const urlRejillaConsenso = (puntos, modelos = MODELOS_CONSENSO) => url(puntos, `hourly=wind_speed_10m,wind_gusts_10m&models=${modelos.join(',')}`);
 
 /**
  * La respuesta (una por punto, en orden) → por celda, el estado de cada hora
  * y, de cada hora que no es verde, el porqué (los factores que la ponen así).
  * Un punto con una respuesta rota se queda sin horas (no se inventa nada).
  */
-export function veredictosRejilla(json, puntos, { ajustes, kp = [], ahora = Date.now() }) {
+export function veredictosRejilla(json, puntos, { ajustes, kp = [], ahora = Date.now(), consensos = null }) {
   const lista = Array.isArray(json) ? json : [json];
   if (lista.length !== puntos.length) throw new Error('La rejilla del tiempo no cuadra con los puntos pedidos');
+  // Sin él (o si no cuadra con los puntos), solo el modelo principal.
+  const cs = Array.isArray(consensos) && consensos.length === puntos.length ? consensos : null;
   return lista.map((r, i) => {
     const p = puntos[i];
     try {
-      const prev = construirPrevision({ meteo: leerPrevision(r), kp, satelites: [], lugar: { lat: p.lat, lon: p.lon }, ajustes, ahora });
+      const prev = construirPrevision({ meteo: leerPrevision(r), consenso: cs ? leerConsenso(cs[i]) : undefined, kp, satelites: [], lugar: { lat: p.lat, lon: p.lon }, ajustes, ahora });
       return {
         oeste: p.oeste, este: p.este, sur: p.sur, norte: p.norte, lat: p.lat, lon: p.lon,
         horas: prev.horas.map((h) => ({

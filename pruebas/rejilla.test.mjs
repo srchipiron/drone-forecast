@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { celdasVeredicto, flechasViento, resumenVeredictos, urlRejillaTiempo, veredictosRejilla } from '../src/motor/rejilla.js';
+import { celdasVeredicto, flechasViento, resumenVeredictos, urlRejillaConsenso, urlRejillaTiempo, veredictosRejilla } from '../src/motor/rejilla.js';
 import { rejillaNubes } from '../src/motor/nubes.js';
 import { VARIABLES } from '../src/motor/meteo.js';
 import { AHORA, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
@@ -46,4 +46,16 @@ test('flechas de viento: a tu altura, apuntando hacia donde va, con el color del
   assert.equal(f[1].estado, 'no', '9 m/s abajo, 12,6 arriba: por encima del límite del Mini 5 Pro');
   assert.deepEqual([f[0].lat, f[0].lon], [puntos[0].lat, puntos[0].lon], 'en el centro de su celda');
   assert.deepEqual(flechasViento(celdas, 0), [], 'fuera de la previsión, nada');
+});
+
+test('mapa de «dónde volar»: con la media de los modelos, como la pantalla', () => {
+  const puntos = [{ lat: 40.4, lon: -3.7 }, { lat: 40.5, lon: -3.6 }];
+  assert.match(urlRejillaConsenso(puntos), /models=ecmwf_ifs025,.*forecast_days=2/);
+  const r = respuestaOpenMeteo({ viento: 3 });
+  const t = r.hourly.time;
+  const de = (v) => ({ hourly: { time: t, ...Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((m) => [`wind_speed_10m_${m}`, t.map(() => v)])) } });
+  const con = (consensos) => celdasVeredicto(veredictosRejilla([r, r], puntos, { ajustes: {}, ahora: AHORA, consensos }), AHORA).map((c) => c.estado);
+  assert.deepEqual(con(null), ['ok', 'ok']);
+  assert.deepEqual(con([de(3), de(14)]), ['ok', 'no'], 'el principal ve calma en los dos; los cinco modelos, no');
+  assert.deepEqual(con([de(14)]), ['ok', 'ok'], 'si no cuadra con los puntos, no se usa');
 });

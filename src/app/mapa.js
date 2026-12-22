@@ -216,6 +216,7 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
   // multiplica o divide por 1,6 (un paso de zoom es ×2; con 1,6 responde antes
   // y no hace falta abrir la mano entera).
   const dedos = new Map();
+  let ultimoToque = { t: -Infinity, x: 0, y: 0 };
   let inicio = null;
   let pellizco = null;
   const repintar = () => {
@@ -226,7 +227,8 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
     return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   };
   caja.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button, a')) return;
+    // Solo el botón principal: el derecho abre el menú del navegador, no marca.
+    if (e.button > 0 || e.target.closest('button, a')) return;
     caja.setPointerCapture(e.pointerId);
     dedos.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (dedos.size === 2) {
@@ -272,6 +274,11 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
     if (fotograma) (cancelAnimationFrame(fotograma), (fotograma = 0), pintar());
     if (!tocado) return movido && avisarVista();
     const r = caja.getBoundingClientRect();
+    // El segundo toque de un doble clic es para acercar: sin esto, en una traza
+    // añadía otro punto encima del primero.
+    const doble = e.timeStamp - ultimoToque.t < 500 && Math.hypot(e.clientX - ultimoToque.x, e.clientY - ultimoToque.y) < 10;
+    ultimoToque = { t: doble ? -Infinity : e.timeStamp, x: e.clientX, y: e.clientY };
+    if (doble) return;
     marcado = puntoEnPixel(c.x, c.y, zoom, r.width, r.height, e.clientX - r.left, e.clientY - r.top);
     pintar();
     alMarcar(marcado);

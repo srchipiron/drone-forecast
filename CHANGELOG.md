@@ -35,6 +35,19 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.61.1 · 22-12-2026
+
+- **Al abrir la app tras unas horas, la previsión nueva sale antes:** se
+  quedaba con la guardada (a veces, la de ayer) hasta que contestaban todos
+  los modelos. Ahora, si tiene más de 3 horas, la principal de ahora sale en
+  cuanto llega y lo demás la afina.
+- **El mapa de «Dónde se puede volar» usa la media de los modelos,** como la
+  pantalla: con uno solo podía pintar en verde un sitio que al abrirlo salía
+  en rojo.
+- **Marcar en el mapa con el ratón:** el doble clic para acercar añadía dos
+  puntos a la traza o a la ruta (ahora, uno), y el botón derecho también
+  marcaba.
+
 ## 0.61.0 · 22-12-2026
 
 - **El viento medido en el aeropuerto (METAR):** si hay un aeropuerto a

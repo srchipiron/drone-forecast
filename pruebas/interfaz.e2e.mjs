@@ -1245,7 +1245,8 @@ try {
   assert.match(await page.textContent('#mapa-nubes-texto'), /^Dónde se puede volar/);
   // (Las de 7 días con varios puntos son las de las trazas de los trabajos, más arriba.)
   const multi = pedidasMeteo.filter((u) => new URL(u).searchParams.get('latitude').includes(',') && new URL(u).searchParams.get('forecast_days') !== '7');
-  assert.equal(multi.length, 2, `una petición por tipo de mapa; cambiar capa u hora no vuelve a pedir: ${multi.map((u) => `${new URL(u).searchParams.get('hourly').slice(0, 20)} lat0=${new URL(u).searchParams.get('latitude').split(',')[0]}`).join(' | ')}`);
+  assert.equal(multi.filter((u) => u.includes('models=')).length, 1, 'el de «dónde volar», con el acuerdo entre modelos');
+  assert.equal(multi.length, 3, `una vez por tipo de mapa (y el acuerdo); cambiar capa u hora no vuelve a pedir: ${multi.map((u) => `${new URL(u).searchParams.get('hourly').slice(0, 20)} lat0=${new URL(u).searchParams.get('latitude').split(',')[0]}`).join(' | ')}`);
   await page.locator('#mapa-nubes').uncheck();
   assert.equal(await page.locator('#mapa .mapa-nubes rect.celda-nube').count(), 0);
   // Una capa que falla no deja esa parte por pedida: al moverse se vuelve a intentar.
@@ -1373,6 +1374,18 @@ try {
     await pP.waitForFunction(() => !document.querySelector('#aviso')?.textContent.includes('Comparando'));
     // Ya completa: se guarda, y al volver no se pinta «a medias».
     assert.ok(await pP.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('drone-forecast:cache'))), 'guardada para la próxima');
+    // Al día siguiente, con la de ayer guardada: la principal nueva sale sin
+    // esperar a los escenarios.
+    await pP.evaluate(() => {
+      const c = JSON.parse(localStorage.getItem('drone-forecast:cache'));
+      c[0].guardado -= 20 * 3600000;
+      localStorage.setItem('drone-forecast:cache', JSON.stringify(c));
+    });
+    await pP.route('https://ensemble-api.open-meteo.com/**', (x) => colgadas.push(x));
+    await pP.reload();
+    await pP.locator('#aviso').filter({ hasText: 'Comparando con los demás modelos' }).waitFor({ timeout: 5000 });
+    assert.doesNotMatch(await pP.textContent('#aviso'), /previsión guardada/);
+    for (const x of colgadas.splice(0)) await x.abort().catch(() => {});
     await ctxP.close();
   }
 
@@ -1458,6 +1471,18 @@ try {
     assert.doesNotMatch(await pA.textContent('#planes'), /No se pudo/);
     sinRed = false;
     await pA.evaluate(() => window.dispatchEvent(new Event('online')));
+
+    // En una traza, el doble clic (acercar) marca un punto, no dos; el derecho, ninguno.
+    await pA.click('#pestana-trabajos');
+    await pA.locator('[data-accion="nuevo-trabajo"]').first().click();
+    await pA.check('input[name="trab-forma"][value="traza"]', { force: true });
+    await pA.locator('#trab-mapa').dblclick({ position: { x: 80, y: 80 } });
+    assert.equal(await pA.locator('#trab-mapa circle').count(), 1);
+    await pA.locator('#trab-mapa').click({ position: { x: 140, y: 60 }, button: 'right' });
+    assert.equal(await pA.locator('#trab-mapa circle').count(), 1);
+    await pA.locator('#trab-mapa').click({ position: { x: 140, y: 100 } });
+    assert.equal(await pA.locator('#trab-mapa circle').count(), 2);
+    await pA.click('[data-accion="cerrar-trabajo"]');
 
     // El GPS pedido en «Nuevo trabajo» no mueve el trabajo que se abre después.
     await pA.click('#pestana-trabajos');

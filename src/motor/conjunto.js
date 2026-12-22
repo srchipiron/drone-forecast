@@ -16,7 +16,7 @@
 // Los que no dan un dato cada hora se interpolan entre sus horas (como mucho
 // 6 h de hueco). Si uno no responde, se sigue con los demás.
 
-import { rachaEnAltura } from './viento.js';
+import { rachaEnAltura, vientoTramo } from './viento.js';
 
 export const MODELOS_CONJUNTO = [
   { id: 'icon_seamless', nombre: 'ICON' },
@@ -96,7 +96,8 @@ export function leerConjunto(json) {
     const vientos = [];
     const rachas = [];
     for (const s of series) {
-      const v = interpolar(s.viento, ms);
+      // El tramo [ms, ms+1h): el mayor de sus extremos (vientoTramo).
+      const v = vientoTramo(interpolar(s.viento, ms), interpolar(s.viento, ms + HORA));
       if (v === null) continue;
       vientos.push(v);
       rachas.push(rachaDe(s.racha, ms));
@@ -244,12 +245,15 @@ export function leerWN3(json) {
   if (!h || !Array.isArray(h.time)) return { media, escenarios };
   const m = serieDe(h, 'wind_speed_10m');
   const ps = PERCENTILES.map((p) => serieDe(h, `wind_speed_10m_p${p}`));
+  // El tramo [t, t+1h): el mayor de sus extremos, en la media y en cada
+  // percentil (el máximo de dos percentiles sigue siendo creciente).
+  const tramo = (s, i) => vientoTramo(num(s?.[i]), num(s?.[i + 1]));
   h.time.forEach((t, i) => {
     if (!Number.isFinite(t)) return;
     const ms = t * 1000;
-    const v = num(m?.[i]);
+    const v = tramo(m, i);
     if (v !== null) media.set(ms, v);
-    const e = ps.every(Boolean) ? escenariosDePercentiles(ps.map((s) => num(s[i]))) : null;
+    const e = ps.every(Boolean) ? escenariosDePercentiles(ps.map((s) => tramo(s, i))) : null;
     if (e) escenarios.set(ms, { vientos: e, rachas: e.map(() => null) });
   });
   return { media, escenarios };

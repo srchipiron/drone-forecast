@@ -2,6 +2,8 @@
 // (timeformat=unixtime) para que el cambio de hora no descuadre nada; la zona
 // horaria del sitio (timezone=auto) solo sirve para enseñarlas y partir días.
 
+import { vientoTramo } from './viento.js';
+
 export const VARIABLES = [
   'temperature_2m',
   'dew_point_2m',
@@ -123,6 +125,7 @@ export function leerPrevision(json) {
   // 16. Aquí cada hora es su tramo [ms, ms+1h), así que esos se leen del
   // instante siguiente (la última hora se queda sin ellos).
   const sig = (nombre, k) => num(col(nombre)[k + 1]);
+  const tramo = (nombre, k) => vientoTramo(num(col(nombre)[k]), num(col(nombre)[k + 1]));
   // La última hora no tiene «instante siguiente»: sin lluvia, rachas ni
   // radiación saldría mejor de lo que es (sin rachas, verde). Se descarta.
   const tiempos = h.time.length > 1 ? h.time.slice(0, -1) : h.time;
@@ -135,11 +138,12 @@ export function leerPrevision(json) {
     codigo: num(col('weather_code')[k]),
     nubes: num(col('cloud_cover')[k]),
     visibilidad: num(col('visibility')[k]),
+    // El viento del tramo: el mayor del principio y del final (vientoTramo).
     niveles: {
-      10: num(col('wind_speed_10m')[k]),
-      80: num(col('wind_speed_80m')[k]),
-      120: num(col('wind_speed_120m')[k]),
-      180: num(col('wind_speed_180m')[k]),
+      10: tramo('wind_speed_10m', k),
+      80: tramo('wind_speed_80m', k),
+      120: tramo('wind_speed_120m', k),
+      180: tramo('wind_speed_180m', k),
     },
     racha10: sig('wind_gusts_10m', k),
     dir10: num(col('wind_direction_10m')[k]),
@@ -175,7 +179,8 @@ export function leerConsenso(json) {
   h.time.forEach((t, i) => {
     const valores = {};
     for (const [modelo, s] of series) {
-      const v = num(s?.[i]);
+      // El tramo [t, t+1h), como en leerPrevision: el mayor de sus extremos.
+      const v = vientoTramo(num(s?.[i]), num(s?.[i + 1]));
       if (v !== null) valores[modelo] = v;
     }
     // Las rachas de cada modelo: la peor se mira aparte (fRachas), para que

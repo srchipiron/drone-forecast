@@ -105,6 +105,26 @@ test('fotogrametría: sol bajo es precaución o no; cubierto uniforme vale', () 
   assert.equal(f(cub, 'luz-foto').estado, 'ok');
 });
 
+test('viento de consenso: el de la mezcla de modelos, con el perfil del principal', () => {
+  const ms = Date.parse('2026-06-21T08:00:00Z');
+  // El principal da 3 m/s a 10 m (4,2 a 120 m); los modelos, 2, 5, 6, 7 y 20.
+  const consenso = new Map([[ms, { dispersion: 18, modelos: 5, valores: { ecmwf_ifs025: 5, gfs_seamless: 20, icon_seamless: 6, meteofrance_seamless: 7, ukmo_seamless: 2 } }]]);
+  const p = prev({}, {}, { consenso });
+  const h = p.actual;
+  assert.equal(h.viento10, 6, 'media de 5, 6 y 7');
+  assert.ok(Math.abs(h.vientoAlt - 6 * 1.4) < 1e-9, `a 120 m con el perfil del principal: ${h.vientoAlt}`);
+  assert.equal(h.nivelesModelo[10], 3, 'lo del principal, guardado');
+  const v = f(h, 'viento');
+  assert.match(v.detalle, /media de 5 modelos sin el más alto ni el más bajo; el principal solo daba 11 km\/h/);
+  // Las rachas, con el exceso del principal sobre el viento nuevo: nunca por debajo del viento.
+  assert.ok(h.rachaAlt >= h.vientoAlt);
+  // Sin consenso (o con menos de tres modelos), el principal tal cual.
+  const solo = prev().actual;
+  assert.equal(solo.viento10, 3);
+  assert.equal(solo.mezcla, null);
+  assert.doesNotMatch(f(solo, 'viento').detalle, /modelos/);
+});
+
 test('consenso: modelos que discrepan dejan en precaución', () => {
   const consenso = new Map([[Date.parse('2026-06-21T08:00:00Z'), { dispersion: 6, modelos: 2, valores: { ecmwf_ifs025: 3, gfs_seamless: 9 } }]]);
   const p = prev({}, {}, { consenso });
@@ -212,7 +232,8 @@ test('mis drones: el veredicto de ahora con cada uno de los otros drones del pil
 
 test('mis drones: la mejor ventana de cada día para cada uno de los otros', () => {
   // Viento flojo de 10 a 14 h de mañana (horas 34-37) y 7 m/s el resto.
-  const meteo = leerPrevision(respuestaOpenMeteo({ viento: (k) => (k >= 34 && k < 38 ? 2 : 7), racha: (k) => (k >= 34 && k < 38 ? 3 : 7) }));
+  // (El viento de un tramo es el mayor de sus extremos: flojo de las 10 a las 14 en punto.)
+  const meteo = leerPrevision(respuestaOpenMeteo({ viento: (k) => (k >= 34 && k <= 38 ? 2 : 7), racha: (k) => (k >= 34 && k < 38 ? 3 : 7) }));
   const p = construirPrevision({ meteo, lugar: LUGAR, ajustes: { misDrones: ['neo', 'anafiukr', 'mini5pro'] }, ahora: AHORA });
   assert.deepEqual(p.ventanasDrones.map((d) => d.id), ['neo', 'anafiukr'], 'sin el elegido, en el orden de «Mis drones»');
   const [neo, anafi] = p.ventanasDrones;

@@ -37,6 +37,20 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 
 ## 0.61.0 · 22-12-2026
 
+- **El viento, de varios modelos y no de uno:** el viento que decide el
+  semáforo es ahora la media de los modelos (ECMWF, GFS, ICON,
+  Météo-France, UKMO y WeatherNext 3; con cinco o más, sin el más alto ni el
+  más bajo, para que uno que se vaya no arrastre a los demás), llevada a tu
+  altura con el perfil del modelo principal. La media de varios modelos
+  acierta más que cualquiera de ellos solo. En el detalle del viento verás
+  «media de 6 modelos» y, si el principal decía otra cosa, cuánto. Las
+  rachas siguen mirando el peor modelo, y la probabilidad, los escenarios.
+  En la agenda, los favoritos y las rutas se sigue usando solo el modelo
+  principal (se descarga uno por sitio).
+- **El viento de cada hora, el peor de la hora:** el tramo de 14 a 15 h
+  usaba el viento de las 14:00 en punto; si a las 15:00 ya soplaba fuerte,
+  no se veía. Ahora cuenta el mayor de los dos, como ya se hacía con las
+  rachas. En todos los niveles, en los modelos y en los escenarios.
 - **La previsión sale antes en un sitio nuevo:** ya no espera a que lleguen
   el acuerdo entre modelos y los escenarios del viento (hasta ocho
   descargas, alguna pesada con datos móviles). En cuanto llega la previsión

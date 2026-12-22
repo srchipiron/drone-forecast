@@ -30,8 +30,17 @@ function fViento(h, ctx) {
     `${fmtViento(h.vientoAlt, ajustes.unidades)}${dir ? ` ${dir}` : ''}`,
     `Cómodo hasta ${fmtViento(comodo, ajustes.unidades)} · límite del dron ${fmtViento(limite, ajustes.unidades)}${h.estimado ? ' · estimado' : ''}${
       h.relieve > 1.01 ? ` · +${Math.round((h.relieve - 1) * 100)} % por el relieve (estás en alto)` : ''
-    }`,
+    }${textoMezcla(h.mezcla, ajustes.unidades)}`,
   );
+}
+
+// De dónde sale el viento: la media de los modelos, y lo que decía el
+// principal si se aparta (medio metro por segundo o más).
+function textoMezcla(m, u) {
+  if (!m) return '';
+  const como = m.recortada ? `media de ${m.n} modelos sin el más alto ni el más bajo` : `media de ${m.n} modelos`;
+  const aparte = Number.isFinite(m.principal10) && Math.abs(m.principal10 - m.valor) >= 0.5 ? `; el principal solo daba ${fmtViento(m.principal10, u)}` : '';
+  return ` · a 10 m, ${fmtViento(m.valor, u)} (${como}${aparte})`;
 }
 
 // El rojo sale de la previsión principal (la que mejor acierta en el sitio):

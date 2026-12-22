@@ -11,7 +11,9 @@ const MALO = { nombre: 'Tarifa', lat: 36.01, lon: -5.6 };
 const meteo = { bueno: respuestaOpenMeteo({ viento: 3 }), malo: respuestaOpenMeteo({ viento: 20, racha: 25 }) };
 
 test('motor: solo avisa de los favoritos con ventana VERDE mañana, la más larga primero', () => {
-  const corto = respuestaOpenMeteo({ viento: (k) => (k >= 24 + 10 && k < 24 + 12 ? 3 : 20) });
+  // Flojo en los instantes de las 10, 11 y 12: los tramos de 10 a 11 y de 11
+  // a 12 (el viento de cada tramo es el mayor de sus extremos).
+  const corto = respuestaOpenMeteo({ viento: (k) => (k >= 24 + 10 && k <= 24 + 12 ? 3 : 20) });
   const v = ventanasManana(
     [
       { lugar: { nombre: 'Corto', lat: 40, lon: -3.7 }, meteo: leerPrevision(corto) },

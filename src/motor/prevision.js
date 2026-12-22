@@ -13,7 +13,7 @@ import { antiguedadDias, contarVisibles } from './satelites.js';
 import { irradianciaPanel } from './irradiancia.js';
 import { evaluarHora } from './veredicto.js';
 import { mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
-import { rachaEnAltura, vientoEnAltura } from './viento.js';
+import { mezclaViento, nivelesConMezcla, rachaEnAltura, vientoEnAltura } from './viento.js';
 
 export const AJUSTES_INICIALES = {
   // Para qué se usa la app: volar un dron o ir en moto (semáforo y pantallas distintos).
@@ -160,11 +160,20 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
   const oro = moto ? null : factorRelieve(relieve, altitud);
   const fOro = oro?.factor ?? 1;
 
-  const horas = meteo.horas.map((base, k, todas) => {
+  const horas = meteo.horas.map((original, k, todas) => {
+    // El viento de consenso de los modelos (viento.js) en vez del de uno
+    // solo: el perfil vertical es el del principal, el viento de abajo, el de
+    // la mezcla. Sin bastantes modelos (en moto no se piden), el principal.
+    const cons = consenso.get(original.ms);
+    const mezcla = mezclaViento(cons?.valores);
+    const base = mezcla ? { ...original, niveles: nivelesConMezcla(original.niveles, mezcla.valor) } : original;
     const modelo = vientoEnAltura(base.niveles, altitud);
     const viento = { ...modelo, valor: Number.isFinite(modelo.valor) ? modelo.valor * fOro : modelo.valor };
     const h = {
       ...base,
+      // Lo que decía el modelo principal solo, para enseñarlo al lado.
+      nivelesModelo: original.niveles,
+      mezcla: mezcla && { ...mezcla, principal10: original.niveles[10] },
       viento10: base.niveles[10],
       vientoAlt: viento.valor,
       estimado: viento.estimado,
@@ -189,7 +198,7 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
       lluviaPrev3h: sumaPrevia(todas, k, 3),
       lluviaPrev6h: sumaPrevia(todas, k, 6),
       horasDesdeHelada: horasDesdeHelada(todas, k),
-      ...(consenso.get(base.ms) ?? { dispersion: null, modelos: 0 }),
+      ...(cons ?? { dispersion: null, modelos: 0 }),
       // Los escenarios del conjunto a la altura de vuelo; la probabilidad se
       // saca en el factor, con el límite del dron que se esté mirando.
       escenarios: moto ? null : escenariosEnAltura(conjunto.get(base.ms), base.niveles[10], viento.valor, base.racha10),

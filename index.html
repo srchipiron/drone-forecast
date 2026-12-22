@@ -5,14 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Drone Forecast</title>
   <meta name="description" content="¿Se puede volar? Viento en altura, rachas, lluvia, Kp, satélites y la mejor ventana del día para tu dron.">
-  <meta name="theme-color" content="#eef1f5" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#070b14" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#eceeee" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0f1314" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icono.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icono-192.png">
   <link rel="stylesheet" href="styles.css">
+  <link rel="preload" href="icons/letra/barlow-semi-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
   <!-- Todos los módulos de una vez: sin esto, el navegador los descubre en
        tres oleadas (main.js, lo que importa, lo que importan esos). Lo vigila
        pruebas/estructura.test.mjs. -->
@@ -84,6 +85,9 @@
       <!-- En el móvil, una sola columna (las dos columnas no existen: display: contents);
            en el ordenador, a la izquierda lo de ahora y a la derecha los días y las horas. -->
       <div class="col-ahora">
+      <section id="aviso" class="aviso" hidden></section>
+      <section id="aviso-novedades" class="novedades-aviso" hidden></section>
+      <section id="ahora" class="tarjeta veredicto"></section>
       <section class="perfil" aria-label="Tu vuelo" data-solo="dron">
         <div class="modo" role="radiogroup" aria-label="Modo de uso">
           <button type="button" role="radio" data-modo="recreativo">Recreativo</button>
@@ -104,9 +108,6 @@
         <p class="nota">Para el frío de la marcha y para saber a qué hora pasas por cada sitio de tus rutas.</p>
       </section>
 
-      <section id="aviso" class="aviso" hidden></section>
-      <section id="aviso-novedades" class="novedades-aviso" hidden></section>
-      <section id="ahora" class="tarjeta veredicto"></section>
       <section id="planes" class="tarjeta" aria-labelledby="titulo-planes" hidden data-solo="dron"></section>
       <p id="anuncio" class="visualmente-oculto" aria-live="polite"></p>
       </div>
@@ -180,7 +181,7 @@
           </label>
           <label>Pantalla
             <select id="aj-pantalla">
-              <option value="auto">Automática (la del móvil)</option>
+              <option value="auto">Automática</option>
               <option value="light">Clara</option>
               <option value="dark">Oscura</option>
               <option value="sol">Al sol (máximo contraste)</option>

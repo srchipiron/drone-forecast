@@ -35,6 +35,23 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.64.0 · 22-12-2026
+
+Lavado de cara.
+
+- **El veredicto, lo primero,** con el porqué dentro. El modo, el dron y la
+  altura van justo debajo.
+- **El viento, a la vista:** viento y rachas de ahora en grande, en una barra
+  con la raya del límite de tu dron.
+- **La semana, como una línea de tiempo:** una fila por día con sus 24 horas
+  alineadas. Cuanto más alta la barra, mejor para volar; las horas que solo no
+  valen por ser de noche salen en gris.
+- **Colores más tranquilos,** sobre todo en el modo oscuro, y letra propia
+  para títulos y cifras. La barra de abajo ya no se transparenta.
+- **Ajustes, más corto:** cada ajuste en una línea.
+- **Corregido en modo moto:** la gráfica del día usaba los límites del dron y
+  la tabla decía «Viento a 120 m»; es el de 10 m.
+
 ## 0.63.0 · 22-12-2026
 
 - **Rachas:** ahora cuentan todos los modelos, no solo la previsión principal.

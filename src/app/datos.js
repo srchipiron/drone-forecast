@@ -8,6 +8,7 @@ import { urlRejillaTiempo, veredictosRejilla } from '../motor/rejilla.js';
 import { MODELOS_SEGUROS, leerBusqueda, leerConsenso, leerPrevision, sumarAlConsenso, urlBusqueda, urlConsenso, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
 import { MODELOS_CONJUNTO, URLS_WN3, WN3, leerConjuntos, leerWN3, urlConjunto, urlWN3 } from '../motor/conjunto.js';
 import { leerRelieve, urlRelieve } from '../motor/relieve.js';
+import { ESTACIONES, FUENTES_METAR, distanciaKm, estacionCercana, leerMetar, modeloEnEstacion, observacion } from '../motor/metar.js';
 import { antiguedadDias, desdeOMM, satValido } from '../motor/satelites.js';
 import { almacen } from './almacen.js';
 
@@ -30,13 +31,65 @@ async function pedir(url, ms = 15000, signal = null) {
 // es null.
 export function cargarPrevisionPorPartes(lat, lon, { conConsenso = true } = {}) {
   const base = pedir(urlPrevision(lat, lon));
+  // El METAR, cuando se sabe la altura del sitio (viene con la principal).
+  // En moto no se usa (y son datos móviles).
+  const metar = conConsenso ? base.then((m) => cargarMetar(lat, lon, m?.elevation), () => null) : null;
   const resto = conConsenso
-    ? Promise.allSettled([cargarConsenso(lat, lon), cargarConjuntos(lat, lon), pedir(urlRelieve(lat, lon), 20000)]).then(([consenso, conjunto, relieve]) => {
+    ? Promise.allSettled([cargarConsenso(lat, lon), cargarConjuntos(lat, lon), pedir(urlRelieve(lat, lon), 20000), metar]).then(([consenso, conjunto, relieve, met]) => {
         const valor = (r) => (r.status === 'fulfilled' ? r.value : null);
-        return { consenso: valor(consenso), conjunto: valor(conjunto), relieve: valor(relieve) };
+        return { consenso: valor(consenso), conjunto: valor(conjunto), relieve: valor(relieve), metar: valor(met) };
       })
-    : Promise.resolve({ consenso: null, conjunto: null, relieve: null });
+    : Promise.resolve({ consenso: null, conjunto: null, relieve: null, metar: null });
   return { base, resto };
+}
+
+// ---------- METAR ----------
+
+async function pedirTexto(url, ms) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.text();
+}
+
+/**
+ * El METAR del aeropuerto cercano (metar.js) y lo que daban los modelos
+ * allí. Cada fuente, en orden, hasta que una trae un METAR de la estación;
+ * lo que pasó con cada una queda en `intentos` (para el Diagnóstico).
+ * Nunca falla: sin estación o sin METAR, lo dice.
+ */
+export async function cargarMetar(lat, lon, elevacion) {
+  const est = estacionCercana(lat, lon, Number.isFinite(elevacion) ? elevacion : null);
+  if (!est) return { icao: null, intentos: [] };
+  // Lo de los modelos en el aeropuerto, con el día de ayer (un METAR de las
+  // 23:50 cae antes de las 00:00 de hoy, que es donde empieza la previsión).
+  const modelo = pedir(`${urlConsenso(est.lat, est.lon)}&past_days=1`, 20000).catch(() => null);
+  const intentos = [];
+  let hallado = null;
+  for (const f of FUENTES_METAR) {
+    try {
+      const cuerpo = await pedirTexto(f.url(est.icao), 8000);
+      if (leerMetar(cuerpo, est.icao, Date.now())) {
+        hallado = { fuente: f.id, cuerpo: cuerpo.slice(0, 20000) };
+        intentos.push(`${f.id} ok`);
+        break;
+      }
+      intentos.push(`${f.id} sin METAR`);
+    } catch (e) {
+      // «Failed to fetch» sin código: el navegador la bloquea (CORS) o no hay red.
+      intentos.push(`${f.id} ${/HTTP/.test(e?.message) ? e.message : 'bloqueada'}`);
+    }
+  }
+  return { icao: est.icao, intentos, ...(hallado ?? {}), modelo: hallado ? await modelo : null };
+}
+
+/** La observación lista para construirPrevision (o null), con la hora de ahora. */
+export function leerMetarDescargado(m, lugar, ahora = Date.now()) {
+  if (!m?.icao || typeof m.cuerpo !== 'string' || !lugar) return null;
+  const est = ESTACIONES.find((e) => e.icao === m.icao);
+  const ob = leerMetar(m.cuerpo, m.icao, ahora);
+  if (!est || !ob) return null;
+  const km = distanciaKm(lugar, est);
+  return observacion({ estacion: { ...est, km }, ob, modelo10: modeloEnEstacion(m.modelo, ob.ms), fuente: m.fuente }, ahora);
 }
 
 // Todo junto, para quien no necesita ir por partes.
@@ -110,8 +163,11 @@ async function cargarConsenso(lat, lon) {
   }
 }
 
-export function leerDescarga({ meteo, consenso, conjunto, relieve }) {
+export function leerDescarga({ meteo, consenso, conjunto, relieve, metar }, lugar = null) {
   return {
+    // Lo que contestó cada fuente de METAR, para el Diagnóstico.
+    metar: metar ? { icao: metar.icao ?? null, intentos: Array.isArray(metar.intentos) ? metar.intentos.map(String).slice(0, 8) : [], fuente: metar.fuente ?? null } : null,
+    observacion: leerMetarDescargado(metar, lugar),
     meteo: leerPrevision(meteo),
     // WeatherNext 3 llega con los conjuntos, pero su media es un modelo más del acuerdo.
     consenso: sumarAlConsenso(consenso ? leerConsenso(consenso) : new Map(), WN3, leerWN3(conjunto?.[WN3]).media),

@@ -114,6 +114,9 @@ const estado = {
   desdeCache: false,
   // La previsión principal ya está; el acuerdo entre modelos, en camino.
   afinando: false,
+  // El viento medido en el aeropuerto cercano (METAR) y lo que contestó cada fuente.
+  observacion: null,
+  metar: null,
   error: '',
   cargando: false,
   kp: [],
@@ -188,12 +191,12 @@ async function descargar() {
     // una previsión, se espera a tenerlo todo: no se cambia lo completo por
     // algo a medias.
     if (!estado.meteo && conConsenso) {
-      Object.assign(estado, leerDescarga({ meteo }), { descargado: Date.now(), desdeCache: false, afinando: true });
+      Object.assign(estado, leerDescarga({ meteo }, estado.lugar), { descargado: Date.now(), desdeCache: false, afinando: true });
       pintar();
     }
     const crudo = { meteo, ...(await resto) };
     if (n !== estado.pedido) return;
-    Object.assign(estado, leerDescarga(crudo), { descargado: Date.now(), desdeCache: false, afinando: false });
+    Object.assign(estado, leerDescarga(crudo, estado.lugar), { descargado: Date.now(), desdeCache: false, afinando: false });
     almacen.guardarCache({ lat, lon, guardado: estado.descargado, ...crudo });
   } catch (e) {
     if (n !== estado.pedido) return;
@@ -202,7 +205,7 @@ async function descargar() {
     // guardado o igual): un refresco fallido no la cambia por nada.
     if (c && !(estado.meteo && estado.descargado >= c.guardado)) {
       try {
-        Object.assign(estado, leerDescarga(c), { descargado: c.guardado, desdeCache: true });
+        Object.assign(estado, leerDescarga(c, estado.lugar), { descargado: c.guardado, desdeCache: true });
       } catch {
         /* caché rota: se queda el error */
       }
@@ -327,13 +330,14 @@ let memo = { clave: null, valor: null };
 
 function prevision() {
   if (!estado.meteo || !estado.lugar) return null;
-  const clave = [estado.meteo, estado.consenso, estado.conjunto, estado.relieve, estado.kp, estado.gnss.satelites, estado.lugar, estado.ajustes, horaEnCurso()];
+  const clave = [estado.meteo, estado.consenso, estado.conjunto, estado.relieve, estado.observacion, estado.kp, estado.gnss.satelites, estado.lugar, estado.ajustes, horaEnCurso()];
   if (memo.clave && memo.clave.every((x, i) => x === clave[i])) return memo.valor;
   const valor = construirPrevision({
     meteo: estado.meteo,
     consenso: estado.consenso,
     conjunto: estado.conjunto,
     relieve: estado.relieve,
+    observacion: estado.observacion,
     kp: estado.kp,
     satelites: estado.gnss.satelites,
     lugar: estado.lugar,
@@ -358,7 +362,8 @@ function chipEstado(e, texto = ESTADOS[e].corto) {
 }
 
 // Cada fila de «Condiciones ahora», como en UAV Forecast: icono, dato, valor
-// y su marca. El detalle solo sale cuando algo no está en verde: dice por qué.
+// y su marca. El detalle solo sale cuando algo no está en verde: dice por qué
+// (y en lo medido en el aeropuerto, siempre: dice cuánto corrige).
 const ICONO_FACTOR = {
   viento: 'viento',
   rachas: 'rachas',
@@ -371,6 +376,7 @@ const ICONO_FACTOR = {
   satelites: 'satelite',
   consenso: 'modelos',
   escenarios: 'modelos',
+  observado: 'viento',
   turbulencia: 'turbulencia',
   'turbulencia-insp': 'turbulencia',
   tormenta: 'tormenta',
@@ -398,7 +404,7 @@ function filaCondicion(f, h) {
         <span class="c-nombre">${esc(f.nombre)}</span>
         <span class="c-valor">${f.id === 'viento' ? flecha(h.dirAlt) : ''}${esc(f.valor)}</span>
         <span class="c-marca" aria-hidden="true">${SIMBOLO[f.estado]}</span><span class="visualmente-oculto">${ESTADOS[f.estado].corto}</span>
-        ${f.detalle && f.estado !== 'ok' ? `<span class="c-detalle">${esc(f.detalle)}</span>` : ''}
+        ${f.detalle && (f.estado !== 'ok' || f.id === 'observado') ? `<span class="c-detalle">${esc(f.detalle)}</span>` : ''}
       </li>`;
 }
 
@@ -2367,6 +2373,7 @@ function textoDiagnostico(aviso = null) {
       consenso: estado.consenso.size,
       escenarios: estado.conjunto.size,
     },
+    metar: estado.metar,
     kp: { tramos: estado.kp.length },
     orbitas: { total: estado.gnss.satelites.length, origen: estado.gnss.origen, actualizado: estado.gnss.actualizado },
     enaire: estado.enaire,
@@ -3262,7 +3269,7 @@ async function arrancar() {
   const c = estado.lugar && almacen.cache(estado.lugar.lat, estado.lugar.lon);
   if (c) {
     try {
-      Object.assign(estado, leerDescarga(c), { descargado: c.guardado, desdeCache: true });
+      Object.assign(estado, leerDescarga(c, estado.lugar), { descargado: c.guardado, desdeCache: true });
       pintar();
     } catch {
       /* se descarga de nuevo */

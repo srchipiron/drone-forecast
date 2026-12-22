@@ -18,10 +18,10 @@ globalThis.fetch = async (url) => {
   const clave = Object.keys(respuestas).find((k) => String(url).includes(k));
   if (!clave) throw new Error(`sin respuesta para ${url}`);
   const [estado, cuerpo] = respuestas[clave];
-  return { ok: estado === 200, status: estado, json: async () => cuerpo };
+  return { ok: estado === 200, status: estado, json: async () => cuerpo, text: async () => (typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo)) };
 };
 
-const { cargarFormasEnaire, cargarPrevision, cargarPrevisionPorPartes, cargarSatelites, leerDescarga } = await import('../src/app/datos.js');
+const { cargarFormasEnaire, cargarMetar, cargarPrevision, cargarPrevisionPorPartes, cargarSatelites, leerDescarga } = await import('../src/app/datos.js');
 const { respuestaConjunto, respuestaOpenMeteo, respuestaWN3 } = await import('./fixtures/sinteticos.mjs');
 const sat = (epoca, nombre = 'GPS-1') => ({ nombre, constelacion: 'GPS', epoca, n: 2.0056, e: 0.01, i: 55, raan: 1, argp: 2, M: 3 });
 const omm = { OBJECT_NAME: 'GPS NUEVO', EPOCH: new Date().toISOString().replace('Z', ''), MEAN_MOTION: 2.0056, ECCENTRICITY: 0.01, INCLINATION: 55, RA_OF_ASC_NODE: 1, ARG_OF_PERICENTER: 2, MEAN_ANOMALY: 3 };
@@ -170,4 +170,41 @@ test('por partes: la previsión principal llega sin esperar a un modelo lento', 
   colgar = null;
   colgadas.forEach((ok) => ok());
   await otra.resto;
+});
+
+test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo que daban los modelos allí', async () => {
+  const ahora = new Date();
+  const dd = (n) => String(n).padStart(2, '0');
+  // Un METAR de Getafe de hace unos minutos (redondeado a la media hora).
+  const obs = new Date(Math.floor((ahora.getTime() - 5 * 60000) / 1800000) * 1800000);
+  const raw = `LEGT ${dd(obs.getUTCDate())}${dd(obs.getUTCHours())}${dd(obs.getUTCMinutes())}Z 24014G24KT CAVOK 20/05 Q1018=`;
+  const t0 = Math.floor(ahora.getTime() / 3600000) * 3600 - 2 * 3600;
+  const horas = Array.from({ length: 6 }, (_, k) => t0 + k * 3600);
+  const modelos = { hourly: { time: horas, wind_speed_10m_ecmwf_ifs025: horas.map(() => 3), wind_speed_10m_gfs_seamless: horas.map(() => 4), wind_speed_10m_icon_seamless: horas.map(() => 5) } };
+  respuestas = {
+    'mesonet.agron.iastate.edu/api': [500, {}],
+    'mesonet.agron.iastate.edu/json': [200, { last_ob: {} }],
+    'api.met.no': [200, 'LEMD 211000Z 24005KT='],
+    'aviationweather.gov': [200, [{ icaoId: 'LEGT', rawOb: raw }]],
+    'past_days=1': [200, modelos],
+  };
+  pedidas.length = 0;
+  const m = await cargarMetar(40.3, -3.73, 650);
+  assert.equal(m.icao, 'LEGT');
+  assert.deepEqual(m.intentos, ['iem HTTP 500', 'iem-json sin METAR', 'metno sin METAR', 'awc ok']);
+  assert.ok(pedidas.some((u) => u.includes('latitude=40.2940') && u.includes('past_days=1')), 'los modelos, en el aeropuerto');
+  const d = leerDescarga({ meteo: respuestaOpenMeteo(), metar: m }, { lat: 40.3, lon: -3.73 });
+  assert.equal(d.observacion.estacion.icao, 'LEGT');
+  assert.ok(Math.abs(d.observacion.viento - 14 * 0.514444) < 1e-9);
+  assert.equal(d.observacion.modelo10, 4, 'la media de los tres modelos allí');
+  assert.deepEqual(d.metar, { icao: 'LEGT', intentos: m.intentos, fuente: 'awc' });
+  // Si ninguna deja (CORS), se dice y no pasa nada.
+  respuestas = { 'past_days=1': [200, modelos] };
+  const nada = await cargarMetar(40.3, -3.73, 650);
+  assert.deepEqual(nada.intentos, ['iem bloqueada', 'iem-json bloqueada', 'metno bloqueada', 'awc bloqueada']);
+  assert.equal(leerDescarga({ meteo: respuestaOpenMeteo(), metar: nada }, { lat: 40.3, lon: -3.73 }).observacion, null);
+  // Lejos de todo aeropuerto, ni se intenta.
+  pedidas.length = 0;
+  assert.deepEqual(await cargarMetar(39.5, -4.8, 700), { icao: null, intentos: [] });
+  assert.equal(pedidas.length, 0);
 });

@@ -7,6 +7,7 @@ import { fmtViento, puntoCardinal } from './unidades.js';
 import { ENGELANTE, HUMEDAD_VISIBLE, NIEBLA, NIEVE, TORMENTA } from './codigos.js';
 import { evaluarHoraMoto } from './moto.js';
 import { NOMBRE_CONJUNTO, probabilidadViento } from './conjunto.js';
+import { SE_QUEDA_CORTO } from './metar.js';
 
 // Los dos umbrales del viento: hasta «comodo» es verde, hasta «limite»
 // ámbar. Los usa el factor y el perfil de viento, para que digan lo mismo.
@@ -286,6 +287,27 @@ function fEscenarios(h, ctx) {
   );
 }
 
+// Lo que mide el aeropuerto cercano (METAR) y cuánto corrige esta hora. Si
+// mide bastante más de lo que daban los modelos (SE_QUEDA_CORTO), ámbar en
+// las horas cercanas: los modelos se están quedando cortos y la corrección
+// puede no bastar.
+function fObservado(h, ctx) {
+  const o = h.observado;
+  if (!o) return null;
+  const u = ctx.ajustes.unidades;
+  const corto = o.diferencia >= SE_QUEDA_CORTO && o.peso >= 0.5;
+  const signo = o.ajuste >= 0 ? '+' : '−';
+  return factor(
+    'observado',
+    `Medido en ${o.estacion.nombre}`,
+    corto ? 'precaucion' : 'ok',
+    `${fmtViento(o.viento, u)}${Number.isFinite(o.racha) ? ` (rachas ${fmtViento(o.racha, u)})` : ''}`,
+    `${o.estacion.icao}, a ${Math.round(o.estacion.km)} km, hace ${o.edadMin} min: los modelos daban allí ${fmtViento(o.modelo10, u)}. ${
+      corto ? 'Sopla bastante más de lo previsto: fíate menos de la previsión de las próximas horas. ' : ''
+    }Esta hora va corregida ${signo}${fmtViento(Math.abs(o.ajuste), u)} a 10 m (${Math.round(o.peso * 100)} % de la diferencia)`,
+  );
+}
+
 export function evaluarHora(h, ctx) {
   // Con la app en modo moto, el semáforo es otro (moto.js).
   if (ctx.ajustes.uso === 'moto') return evaluarHoraMoto(h, ctx);
@@ -304,6 +326,7 @@ export function evaluarHora(h, ctx) {
     fSatelites(h, ctx),
     fConsenso(h, ctx),
     fEscenarios(h, ctx),
+    fObservado(h, ctx),
     ...(ctx.mision.extra ? ctx.mision.extra(h, ctx) : []),
   ].filter(Boolean);
   return { factores, estado: peor(factores) };

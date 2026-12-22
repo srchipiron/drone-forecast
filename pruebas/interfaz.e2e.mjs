@@ -85,6 +85,8 @@ navegador.newContext = async (...a) => {
     pedidasConjunto.push(r.request().url());
     return r.abort();
   });
+  // Los METAR, igual: si una prueba no los fabrica, no llegan.
+  await c.route(/^https:\/\/(mesonet\.agron\.iastate\.edu|api\.met\.no|aviationweather\.gov)\//, (r) => r.abort());
   return c;
 };
 const errores = [];
@@ -1372,6 +1374,40 @@ try {
     // Ya completa: se guarda, y al volver no se pinta «a medias».
     assert.ok(await pP.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('drone-forecast:cache'))), 'guardada para la próxima');
     await ctxP.close();
+  }
+
+  // METAR (0.61.0): Getafe mide 16 kt y los modelos daban 2 m/s allí: la hora
+  // de ahora va corregida, se dice de dónde sale y el Diagnóstico cuenta qué
+  // fuente contestó.
+  {
+    const ctxM = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await ctxM.addInitScript(() => localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: '', lat: 40.3, lon: -3.73 })));
+    const pM = await ctxM.newPage();
+    pM.on('pageerror', (e) => errores.push(e.message));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://servais.enaire.es/**']) await pM.route(r, (x) => x.fulfill({ json: r.includes('enaire') ? { features: [] } : [] }));
+    await pM.route('https://api.open-meteo.com/**', (x) => {
+      const u = x.request().url();
+      if (u.includes('/elevation')) return x.fulfill({ json: { elevation: Array(17).fill(650) } });
+      if (u.includes('past_days=1')) {
+        const t = meteo().hourly.time;
+        return x.fulfill({ json: { hourly: { time: t, wind_speed_10m_ecmwf_ifs025: t.map(() => 2), wind_speed_10m_gfs_seamless: t.map(() => 2), wind_speed_10m_icon_seamless: t.map(() => 2) } } });
+      }
+      return x.fulfill({ json: meteo() });
+    });
+    const dd = (n) => String(n).padStart(2, '0');
+    const ob = new Date(Date.now() - 10 * 60000);
+    const raw = `LEGT ${dd(ob.getUTCDate())}${dd(ob.getUTCHours())}${dd(ob.getUTCMinutes())}Z 24016KT CAVOK 20/05 Q1018=`;
+    await pM.route('https://mesonet.agron.iastate.edu/**', (x) => x.fulfill({ json: { data: [{ station: 'LEGT', raw }] }, headers: { 'access-control-allow-origin': '*' } }));
+    await pM.goto(url);
+    const fila = pM.locator('#ahora [data-factor="observado"]');
+    await fila.waitFor({ timeout: 10000 });
+    assert.match(await fila.textContent(), /Medido en Getafe/);
+    assert.match(await fila.textContent(), /LEGT, a \d+ km, hace \d+ min: los modelos daban allí 7 km\/h/);
+    assert.match(await fila.textContent(), /Sopla bastante más de lo previsto/);
+    await pM.locator('[data-vista="ajustes"]').click();
+    await pM.getByRole('button', { name: 'Diagnóstico' }).click();
+    assert.match(await pM.inputValue('#txt-diagnostico'), /METAR LEGT: iem ok · medido 8\.2 m\/s hace \d+ min, modelos 2\.0 → \+6\.2 m\/s/);
+    await ctxM.close();
   }
 
   // Auditoría (17-12-2026): búsqueda lenta que pisaba a la nueva, «Nubes por

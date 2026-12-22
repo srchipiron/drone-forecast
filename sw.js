@@ -46,6 +46,7 @@ const CASCARA = [
   'src/motor/irradiancia.js',
   'src/motor/kp.js',
   'src/motor/meteo.js',
+  'src/motor/metar.js',
   'src/motor/misiones.js',
   'src/motor/moto.js',
   'src/motor/novedades.js',

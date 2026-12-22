@@ -5,6 +5,7 @@
 import { eventosSol, posicionSol } from './astro.js';
 import { DRONES, SUCESORES, dronPorId, idDron } from './drones.js';
 import { escenariosEnAltura } from './conjunto.js';
+import { pesoObservacion } from './metar.js';
 import { kpEn } from './kp.js';
 import { factorRelieve } from './relieve.js';
 import { techoNubes, zonaValida } from './meteo.js';
@@ -133,19 +134,34 @@ function sumaPrevia(horas, k, n) {
   return alguna ? s : k === 0 ? 0 : null;
 }
 
+// La racha a 10 m con la corrección del METAR: se mueve como el viento, y en
+// el tramo del METAR no baja de la racha que midió.
+function rachaObservada(h, ajuste, obs) {
+  let r = Number.isFinite(h.racha10) ? Math.max(0, h.racha10 + ajuste) : h.racha10;
+  if (obs && Number.isFinite(obs.racha) && obs.ms >= h.ms - 3600000 && obs.ms < h.ms + 3600000) r = Math.max(Number.isFinite(r) ? r : 0, obs.racha);
+  return r;
+}
+
+// Los escenarios de los conjuntos, con la misma corrección del METAR.
+function desplazar(grupos, ajuste) {
+  if (!grupos || !ajuste) return grupos;
+  return grupos.map((g) => ({ ...g, vientos: g.vientos.map((v) => Math.max(0, v + ajuste)), rachas: g.rachas.map((r) => (r === null ? null : Math.max(0, r + ajuste))) }));
+}
+
 /**
  * @param {object} p
  * @param {{horas: object[], zona: string, elevacion: number}} p.meteo  leerPrevision()
  * @param {Map} [p.consenso]  leerConsenso()
  * @param {Map} [p.conjunto]  leerConjuntos(): los escenarios del viento de cada modelo
  * @param {number[]|null} [p.relieve]  leerRelieve(): alturas del entorno
+ * @param {object|null} [p.observacion]  metar.js observacion(): el viento medido en el aeropuerto cercano
  * @param {object[]} [p.kp]  leerKp()
  * @param {object[]} [p.satelites]  formato de data/gnss.json
  * @param {{lat: number, lon: number}} p.lugar
  * @param {object} p.ajustes
  * @param {number} [p.ahora]
  */
-export function construirPrevision({ meteo, consenso = new Map(), conjunto = new Map(), relieve = null, kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
+export function construirPrevision({ meteo, consenso = new Map(), conjunto = new Map(), relieve = null, observacion = null, kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
   const aj = normalizarAjustes(ajustes);
   const dron = dronPorId(aj.dron, aj.personalizado);
   const mision = misionActiva(aj);
@@ -166,7 +182,20 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
     // la mezcla. Sin bastantes modelos (en moto no se piden), el principal.
     const cons = consenso.get(original.ms);
     const mezcla = mezclaViento(cons?.valores);
-    const base = mezcla ? { ...original, niveles: nivelesConMezcla(original.niveles, mezcla.valor) } : original;
+    // Y lo que mide ahora el aeropuerto cercano (metar.js): su diferencia con
+    // los modelos se suma, cada vez menos, a las próximas horas.
+    const peso = moto ? 0 : pesoObservacion(observacion, original.ms);
+    const ajuste = peso > 0.02 ? observacion.diferencia * peso : 0;
+    const v10 = (mezcla?.valor ?? original.niveles[10]) + ajuste;
+    const base = mezcla || ajuste
+      ? {
+          ...original,
+          niveles: nivelesConMezcla(original.niveles, Number.isFinite(v10) ? Math.max(0, v10) : null),
+          // La racha se mueve con el viento; y en la hora del METAR, nunca
+          // por debajo de la racha medida.
+          racha10: rachaObservada(original, ajuste, observacion),
+        }
+      : original;
     const modelo = vientoEnAltura(base.niveles, altitud);
     const viento = { ...modelo, valor: Number.isFinite(modelo.valor) ? modelo.valor * fOro : modelo.valor };
     const h = {
@@ -174,6 +203,7 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
       // Lo que decía el modelo principal solo, para enseñarlo al lado.
       nivelesModelo: original.niveles,
       mezcla: mezcla && { ...mezcla, principal10: original.niveles[10] },
+      observado: ajuste ? { ...observacion, peso, ajuste, edadMin: Math.round((ahora - observacion.ms) / 60000) } : null,
       viento10: base.niveles[10],
       vientoAlt: viento.valor,
       estimado: viento.estimado,
@@ -201,7 +231,7 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
       ...(cons ?? { dispersion: null, modelos: 0 }),
       // Los escenarios del conjunto a la altura de vuelo; la probabilidad se
       // saca en el factor, con el límite del dron que se esté mirando.
-      escenarios: moto ? null : escenariosEnAltura(conjunto.get(base.ms), base.niveles[10], viento.valor, base.racha10),
+      escenarios: moto ? null : escenariosEnAltura(desplazar(conjunto.get(base.ms), ajuste), base.niveles[10], viento.valor, base.racha10),
     };
     // La peor racha de los modelos, llevada a la altura de vuelo como la
     // principal (mismo exceso sobre el viento medio que a 10 m).

@@ -116,6 +116,8 @@ export function estacionCercana(lat, lon, elevacion = null) {
   return mejor;
 }
 
+export const PROXY_METAR = 'https://xaqslurfikonzbesmyru.supabase.co/functions/v1/metar';
+
 // Las fuentes, en orden: la primera que responda con un METAR de la estación
 // vale. No se ha podido comprobar desde el entorno de desarrollo cuál deja
 // leer desde el navegador (CORS): por eso son varias.
@@ -124,6 +126,10 @@ export function estacionCercana(lat, lon, elevacion = null) {
 // - MET Norway (api.met.no): METAR de aeropuertos de todo el mundo, en texto.
 // - Aviation Weather Center de la NOAA: la fuente original.
 export const FUENTES_METAR = [
+  // La nuestra: una función de Supabase que pide el METAR a la NOAA y lo
+  // devuelve con la cabecera CORS (supabase/functions/metar). Solo sirve
+  // aeropuertos de España, Gibraltar y Melilla.
+  { id: 'proxy', url: (icao) => `${PROXY_METAR}?ids=${icao}` },
   { id: 'iem', url: (icao) => `https://mesonet.agron.iastate.edu/api/1/currents.json?station=${icao}` },
   { id: 'iem-json', url: (icao) => `https://mesonet.agron.iastate.edu/json/current.py?station=${icao}&network=${icao.startsWith('LX') ? 'GI__ASOS' : 'ES__ASOS'}` },
   { id: 'metno', url: (icao) => `https://api.met.no/weatherapi/tafmetar/1.0/metar.txt?icao=${icao}` },

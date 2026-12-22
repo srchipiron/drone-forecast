@@ -182,6 +182,7 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   const horas = Array.from({ length: 6 }, (_, k) => t0 + k * 3600);
   const modelos = { hourly: { time: horas, wind_speed_10m_ecmwf_ifs025: horas.map(() => 3), wind_speed_10m_gfs_seamless: horas.map(() => 4), wind_speed_10m_icon_seamless: horas.map(() => 5) } };
   respuestas = {
+    'supabase.co/functions/v1/metar': [502, 'NOAA: HTTP 500'],
     'mesonet.agron.iastate.edu/api': [500, {}],
     'mesonet.agron.iastate.edu/json': [200, { last_ob: {} }],
     'api.met.no': [200, 'LEMD 211000Z 24005KT='],
@@ -191,7 +192,7 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   pedidas.length = 0;
   const m = await cargarMetar(40.3, -3.73, 650);
   assert.equal(m.icao, 'LEGT');
-  assert.deepEqual(m.intentos, ['iem HTTP 500', 'iem-json sin METAR', 'metno sin METAR', 'awc ok']);
+  assert.deepEqual(m.intentos, ['proxy HTTP 502', 'iem HTTP 500', 'iem-json sin METAR', 'metno sin METAR', 'awc ok']);
   assert.ok(pedidas.some((u) => u.includes('latitude=40.2940') && u.includes('past_days=1')), 'los modelos, en el aeropuerto');
   const d = leerDescarga({ meteo: respuestaOpenMeteo(), metar: m }, { lat: 40.3, lon: -3.73 });
   assert.equal(d.observacion.estacion.icao, 'LEGT');
@@ -201,10 +202,22 @@ test('METAR: cada fuente en orden hasta que una trae el de la estación; y lo qu
   // Si ninguna deja (CORS), se dice y no pasa nada.
   respuestas = { 'past_days=1': [200, modelos] };
   const nada = await cargarMetar(40.3, -3.73, 650);
-  assert.deepEqual(nada.intentos, ['iem bloqueada', 'iem-json bloqueada', 'metno bloqueada', 'awc bloqueada']);
+  assert.deepEqual(nada.intentos, ['proxy bloqueada', 'iem bloqueada', 'iem-json bloqueada', 'metno bloqueada', 'awc bloqueada']);
   assert.equal(leerDescarga({ meteo: respuestaOpenMeteo(), metar: nada }, { lat: 40.3, lon: -3.73 }).observacion, null);
   // Lejos de todo aeropuerto, ni se intenta.
   pedidas.length = 0;
   assert.deepEqual(await cargarMetar(39.5, -4.8, 700), { icao: null, intentos: [] });
   assert.equal(pedidas.length, 0);
+});
+
+test('METAR: nuestro intermediario va primero y su texto se lee tal cual', async () => {
+  const ahora = new Date();
+  const dd = (n) => String(n).padStart(2, '0');
+  const ob = new Date(ahora.getTime() - 10 * 60000);
+  const raw = `METAR LEGT ${dd(ob.getUTCDate())}${dd(ob.getUTCHours())}${dd(ob.getUTCMinutes())}Z 24010KT CAVOK 20/05 Q1018=\n`;
+  respuestas = { 'supabase.co/functions/v1/metar?ids=LEGT': [200, raw], 'past_days=1': [200, { hourly: { time: [] } }] };
+  pedidas.length = 0;
+  const m = await cargarMetar(40.3, -3.73, 650);
+  assert.deepEqual(m.intentos, ['proxy ok']);
+  assert.equal(pedidas.filter((u) => /mesonet|met\.no|aviationweather/.test(u)).length, 0, 'con el primero basta');
 });

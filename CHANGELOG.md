@@ -44,8 +44,10 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   corrige con esa diferencia: entera ahora, el 37 % a las 3 h y nada a las
   12 h. En «Condiciones ahora» sale «Medido en Getafe: 30 km/h» con lo que
   daban los modelos y cuánto corrige; y si mide bastante más de lo previsto,
-  en ámbar: los modelos se están quedando cortos. En el Diagnóstico, qué
-  fuente de METAR contestó.
+  en ámbar: los modelos se están quedando cortos. Los METAR llegan de la
+  NOAA a través de un intermediario propio (la NOAA no deja leerlos
+  directamente desde el navegador), y si falla, de otras tres fuentes. En
+  el Diagnóstico, qué fuente contestó.
 - **El viento, de varios modelos y no de uno:** el viento que decide el
   semáforo es ahora la media de los modelos (ECMWF, GFS, ICON,
   Météo-France, UKMO y WeatherNext 3; con cinco o más, sin el más alto ni el

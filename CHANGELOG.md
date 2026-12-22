@@ -35,6 +35,15 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.63.0 · 22-12-2026
+
+- **Rachas:** ahora cuentan todos los modelos, no solo la previsión principal.
+  Se usa la mayor de las dos, y si manda la media de los modelos, lo dice. En
+  la comparación con los aeropuertos, así se ven venir más rachas fuertes.
+- **KMZ dañados o enormes:** un fichero pequeño que al abrirse ocupa
+  muchísimo ya no puede colgar el móvil; avisa y sigue.
+- **Mapa:** al arrastrarlo ya no se sale por arriba ni por abajo.
+
 ## 0.62.0 · 22-12-2026
 
 El viento, contrastado con un año de medidas reales de 40 aeropuertos de

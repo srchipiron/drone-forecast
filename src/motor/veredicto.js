@@ -45,13 +45,13 @@ function textoMezcla(m, u) {
   return ` · a 10 m, ${fmtViento(m.valor, u)} (${como}${fino}, y un 10 % más porque suelen quedarse cortos${aparte})`;
 }
 
-// El rojo sale de la previsión principal (la que mejor acierta en el sitio):
-// si ella dice que las rachas pasan el límite del dron, no se vuela. Si solo
-// otro modelo las ve así, ámbar: no se esconde, pero tampoco se da por hecho.
+// El rojo sale de la previsión principal o de la mezcla de modelos: si una de
+// las dos dice que las rachas pasan el límite del dron, no se vuela. Si solo
+// un modelo las ve así, ámbar: no se esconde, pero tampoco se da por hecho.
 function fRachas(h, ctx) {
   const { dron, ajustes } = ctx;
   let estado = escalonMax(h.rachaAlt, dron.maxViento * 0.8, dron.maxViento);
-  let detalle = 'Estimadas en altura a partir de la racha a 10 m';
+  let detalle = `Estimadas en altura a partir de la racha a 10 m${h.rachaDeMezcla ? ' (media de los modelos: más que la previsión principal)' : ''}`;
   const m = h.rachaModelos;
   if (m && Number.isFinite(m.valor) && m.valor > dron.maxViento && estado !== 'no') {
     estado = 'precaucion';

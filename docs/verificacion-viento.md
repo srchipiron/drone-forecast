@@ -25,6 +25,20 @@ menos de 30 km, todas de Madrid, lo mejor es sumar entre el 20 y el 40 % de la
 diferencia. Sumarla entera, como hacía la 0.61, empeora el error de 0,87 a
 1,06 m/s.
 
+**Rachas** (0.63). Los primeros 19 aeropuertos, 159.881 horas; racha medida de
+12 m/s o más:
+
+| | Se ven venir | Avisos que no se cumplen |
+|---|---|---|
+| ICON | 61 % | 71 % |
+| Météo-France | 79 % | 69 % |
+| 60 % recortada + 40 % Météo-France | 74 % | 61 % |
+| La mayor de ICON y la mezcla | 80 % | 70 % |
+
+La app usa la mayor de la previsión principal y la mezcla. Qué modelo da
+Open-Meteo como principal en cada sitio no se ha comprobado: con ICON, la
+mejora es la de la tabla.
+
 **Lo que no dice.**
 
 - El archivo guarda las primeras horas de cada pasada: es la previsión para
@@ -34,7 +48,9 @@ diferencia. Sumarla entera, como hacía la 0.61, empeora el error de 0,87 a
   misma ley que ya se usaba.
 - Son aeropuertos: llanos y despejados. En un valle o en una cresta puede ser
   distinto. En Canarias el error sigue siendo mayor que en la península.
-- El METAR solo da rachas cuando son fuertes, así que las rachas no se han
-  calibrado.
+- El METAR solo da rachas si superan al viento medio en 10 nudos, y mira 10
+  minutos de cada media hora; los modelos dan la mayor de toda la hora. Por
+  eso los avisos falsos de rachas salen inflados: sirven para comparar unas
+  opciones con otras, no como cifra suelta.
 - Cambiar el ECMWF de 25 km por el de 9 km no mejora la mezcla (1,136 y
   1,135 m/s): se deja como está.

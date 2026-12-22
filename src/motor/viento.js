@@ -75,7 +75,7 @@ export const PESO_FINO = 0.4;
 export const HORAS_FINO = 48;
 // Los modelos se quedan cortos en torno a un 10 %, con viento flojo y fuerte.
 export const SE_QUEDAN_CORTOS = 1.1;
-export function mezclaViento(valores, horasVista = 0) {
+function mezclar(valores, horasVista) {
   const v = Object.values(valores ?? {})
     .filter((x) => Number.isFinite(x) && x >= 0)
     .sort((a, b) => a - b);
@@ -84,13 +84,19 @@ export function mezclaViento(valores, horasVista = 0) {
   const media = usados.reduce((s, x) => s + x, 0) / usados.length;
   const f = valores[MODELO_FINO];
   const fino = horasVista <= HORAS_FINO && Number.isFinite(f) && f >= 0;
-  return {
-    valor: (fino ? media * (1 - PESO_FINO) + f * PESO_FINO : media) * SE_QUEDAN_CORTOS,
-    n: v.length,
-    recortada: usados.length < v.length,
-    fino,
-  };
+  return { valor: fino ? media * (1 - PESO_FINO) + f * PESO_FINO : media, n: v.length, recortada: usados.length < v.length, fino };
 }
+
+export function mezclaViento(valores, horasVista = 0) {
+  const m = mezclar(valores, horasVista);
+  return m && { ...m, valor: m.valor * SE_QUEDAN_CORTOS };
+}
+
+// Las rachas, con la misma mezcla pero sin el 10 %: en las rachas los modelos
+// no se quedan cortos (con él, siete de cada diez avisos eran falsos). Contra
+// los mismos METAR acierta más que cualquier modelo solo. La app se queda con
+// la mayor de esta y la de la previsión principal (rachaCorregida).
+export const mezclaRachas = (rachas, horasVista = 0) => mezclar(rachas, horasVista);
 
 // Cuánto cambia el viento a una altura cuando a 10 m cambia 1 m/s: la ley
 // potencial de terreno abierto. No se usa el cociente del modelo (viento de

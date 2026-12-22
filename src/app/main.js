@@ -190,7 +190,9 @@ async function descargar() {
     // lleguen (pueden tardar varios segundos con datos móviles). Si ya había
     // una previsión, se espera a tenerlo todo: no se cambia lo completo por
     // algo a medias.
-    if (!estado.meteo && conConsenso) {
+    // Lo guardado de hace más de 3 h también cede: los modelos ya han dado otra
+    // pasada, y vale más la principal de ahora que todo lo de ayer.
+    if (conConsenso && (!estado.meteo || (estado.desdeCache && Date.now() - estado.descargado > 3 * 3600000))) {
       Object.assign(estado, leerDescarga({ meteo }, estado.lugar), { descargado: Date.now(), desdeCache: false, afinando: true });
       // Guardada ya: si se cierra la app antes de que llegue el resto, queda.
       almacen.guardarCache({ lat, lon, guardado: estado.descargado, meteo });
@@ -1221,12 +1223,13 @@ function caducarPlanes(soloFallos = false) {
 const caduca = (m) => m.estado !== 'cargando' && Date.now() - m.ms > (m.estado === 'error' ? REINTENTO : REFRESCO);
 
 // Las órbitas que no llegaron se vuelven a pedir (sin ellas no se cuentan los
-// satélites); las que sí, cada 12 h, que es lo que duran las guardadas.
+// satélites), como mucho cada media hora: CelesTrak pide no repetir. Las que
+// sí, cada 12 h, que es lo que duran las guardadas.
 const ORBITAS_CADA = 12 * 3600000;
 let orbitasIntento = 0;
 async function refrescarOrbitas(ya = false) {
   if (enMoto() || !datosDronPedidos) return;
-  const espera = ya ? 0 : estado.gnss.satelites.length ? ORBITAS_CADA : REINTENTO;
+  const espera = ya ? 0 : estado.gnss.satelites.length ? ORBITAS_CADA : REFRESCO;
   if (Date.now() - orbitasIntento < espera) return;
   orbitasIntento = Date.now();
   const gnss = await cargarSatelites();

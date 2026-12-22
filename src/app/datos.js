@@ -4,7 +4,7 @@
 import { CAPAS, leerFormas, leerZonas, resumenZonas, urlConsultaEnaire, urlFormasEnaire } from '../motor/enaire.js';
 import { URL_KP, leerKp } from '../motor/kp.js';
 import { leerNubesAltura, leerNubesRejilla, rejillaNubes, urlNubesAltura, urlNubesRejilla } from '../motor/nubes.js';
-import { urlRejillaTiempo, veredictosRejilla } from '../motor/rejilla.js';
+import { urlRejillaConsenso, urlRejillaTiempo, veredictosRejilla } from '../motor/rejilla.js';
 import { MODELOS_SEGUROS, leerBusqueda, leerConsenso, leerPrevision, sumarAlConsenso, urlBusqueda, urlConsenso, urlConsensoVarios, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
 import { MODELOS_CONJUNTO, URLS_WN3, WN3, leerConjuntos, leerWN3, urlConjunto, urlWN3 } from '../motor/conjunto.js';
 import { SITIOS_RELIEVE, leerRelieve, leerRelieveVarios, urlRelieve, urlRelieveVarios } from '../motor/relieve.js';
@@ -332,8 +332,13 @@ export async function cargarNubesRejilla(caja, signal = null) {
 }
 
 // El mapa de «dónde se puede volar»: el tiempo de los 49 puntos, juzgado con
-// tus ajustes (una petición).
+// tus ajustes (una petición, y otra con el acuerdo entre modelos: si falla,
+// se sigue sin él). En moto no se usa el acuerdo.
 export async function cargarRejillaVuelo(caja, { ajustes, kp }) {
   const puntos = rejillaNubes(caja, 7);
-  return veredictosRejilla(await pedir(urlRejillaTiempo(puntos), 25000), puntos, { ajustes, kp });
+  const [tiempo, consensos] = await Promise.all([
+    pedir(urlRejillaTiempo(puntos), 25000),
+    ajustes.uso === 'moto' ? null : pedirConsenso((modelos) => urlRejillaConsenso(puntos, modelos)).catch(() => null),
+  ]);
+  return veredictosRejilla(tiempo, puntos, { ajustes, kp, consensos });
 }

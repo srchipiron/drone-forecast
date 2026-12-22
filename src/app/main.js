@@ -1279,8 +1279,8 @@ function abrirVueloPlan(id) {
 const planesGuardados = () => planesValidos(almacen.planes(), Date.now(), MARGEN_DIARIO);
 const mismoSitio = (a, b) => Boolean(a && b) && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
 // Los planes se juzgan COMO EL INSTALADOR que avisa en segundo plano: con
-// el dron y la altura del plan y sin el acuerdo entre modelos (que el
-// instalador no descarga). Si no, la tarjeta diría «ha empeorado» por cosas
+// el dron y la altura del plan, el acuerdo entre modelos y el relieve, pero
+// sin los escenarios ni el METAR (que el instalador no descarga). Si no, la tarjeta diría «ha empeorado» por cosas
 // que nunca llegarían como aviso, o al revés.
 // Un trabajo con traza tiene hasta MAX_PUNTOS puntos y cada uno es una entrada.
 const MEMO_PLANES = 200;
@@ -1292,15 +1292,16 @@ function recordar(mapa, clave, valor, maximo) {
   mapa.set(clave, valor);
   while (mapa.size > maximo) mapa.delete(mapa.keys().next().value);
 }
-function previsionParaPlan(meteo, lugar, ajustes) {
+function previsionParaPlan(meteo, lugar, ajustes, extra = meteo) {
+  const { consenso, relieve } = extra;
   const clave = JSON.stringify([lugar.lat, lugar.lon, ajustes, horaEnCurso()]);
   const m = memoPlanes.get(clave);
-  if (m && m.meteo === meteo && m.kp === estado.kp && m.sats === estado.gnss.satelites) {
+  if (m && m.meteo === meteo && m.consenso === consenso && m.relieve === relieve && m.kp === estado.kp && m.sats === estado.gnss.satelites) {
     recordar(memoPlanes, clave, m, MEMO_PLANES);
     return m.valor;
   }
-  const valor = construirPrevision({ meteo, kp: estado.kp, satelites: estado.gnss.satelites, lugar, ajustes });
-  recordar(memoPlanes, clave, { meteo, kp: estado.kp, sats: estado.gnss.satelites, valor }, MEMO_PLANES);
+  const valor = construirPrevision({ meteo, consenso, relieve, kp: estado.kp, satelites: estado.gnss.satelites, lugar, ajustes });
+  recordar(memoPlanes, clave, { meteo, consenso, relieve, kp: estado.kp, sats: estado.gnss.satelites, valor }, MEMO_PLANES);
   return valor;
 }
 
@@ -1313,7 +1314,7 @@ const meteoPlanes = new Map();
 function previsionPlan(plan) {
   const ajustes = plan.ajustes ?? estado.ajustes;
   if (plan.lugar.puntos?.length > 1) return previsionPuntos(puntosPlan(plan), ajustes);
-  if (mismoSitio(plan.lugar, estado.lugar)) return estado.meteo ? previsionParaPlan(estado.meteo, plan.lugar, ajustes) : null;
+  if (mismoSitio(plan.lugar, estado.lugar)) return estado.meteo ? previsionParaPlan(estado.meteo, plan.lugar, ajustes, estado) : null;
   const clave = `${plan.lugar.lat},${plan.lugar.lon}`;
   const m = meteoPlanes.get(clave);
   if (!m || (m.estado !== 'cargando' && Date.now() - m.ms > REFRESCO)) {
@@ -1565,7 +1566,13 @@ function previsionPuntos(puntos, ajustes) {
       });
   }
   const actual = meteoTrabajos.get(clave);
-  if (actual.lista) return combinarPrevisiones(actual.lista.map((meteo, i) => previsionParaPlan(meteo, puntos[i], ajustes)));
+  if (actual.lista) {
+    // La misma mientras no cambie la de ningún punto (así la agenda, que
+    // cuesta más, tampoco se rehace).
+    const partes = actual.lista.map((meteo, i) => previsionParaPlan(meteo, puntos[i], ajustes));
+    if (!actual.partes || actual.partes.length !== partes.length || partes.some((x, i) => x !== actual.partes[i])) Object.assign(actual, { partes, combinada: combinarPrevisiones(partes) });
+    return actual.combinada;
+  }
   return actual.estado === 'error' ? 'error' : null;
 }
 
@@ -1643,12 +1650,17 @@ const agendaGuardada = () => ajustesAgenda(almacen.agenda());
 const agendaLista = (a) => Boolean(a.desde && a.hasta);
 // La agenda con la previsión que haya de cada trabajo (sin previsión aún,
 // el trabajo sale como «mirando la previsión»).
+// Con muchos trabajos cuesta (segundos en un móvil): solo se rehace si cambian
+// los trabajos, sus previsiones, los ajustes o la hora.
+let memoAgenda = null;
 function calcularAgenda(lista, pps, ajustes) {
   const conP = lista.map((t) => {
     const pp = pps.get(t.id);
     return { trabajo: t, p: pp && pp !== 'error' ? pp : null };
   });
-  return organizarAgenda(conP, ajustes);
+  const clave = JSON.stringify([lista, ajustes, horaEnCurso()]);
+  if (memoAgenda?.clave !== clave || memoAgenda.ps.some((p, i) => p !== conP[i].p)) memoAgenda = { clave, ps: conP.map((x) => x.p), valor: organizarAgenda(conP, ajustes) };
+  return memoAgenda.valor;
 }
 const POR_QUE_FUERA = {
   lejos: (a) => `está demasiado lejos para ir, trabajar y volver en ${String(a.jornadaMax).replace('.', ',')} h`,
@@ -2589,14 +2601,16 @@ const FRESCO = 30 * 60000;
 async function cargarResumenFavoritos() {
   const pendientes = estado.favoritos.filter((l) => {
     const c = estado.favMeteo.get(claveLugar(l));
-    return !c || Date.now() - c.t > FRESCO;
+    // En moto se descarga sin el acuerdo entre modelos: al volver al dron, otra vez.
+    return !c || c.uso !== estado.ajustes.uso || Date.now() - c.t > FRESCO;
   });
   await Promise.all(
     pendientes.map(async (l) => {
+      const { uso } = estado.ajustes;
       try {
-        estado.favMeteo.set(claveLugar(l), { meteo: await cargarSoloPrevision(l.lat, l.lon), t: Date.now() });
+        estado.favMeteo.set(claveLugar(l), { meteo: await cargarSoloPrevision(l.lat, l.lon, { conConsenso: uso !== 'moto' }), uso, t: Date.now() });
       } catch {
-        estado.favMeteo.set(claveLugar(l), { error: true, t: Date.now() });
+        estado.favMeteo.set(claveLugar(l), { error: true, uso, t: Date.now() });
       }
     }),
   );

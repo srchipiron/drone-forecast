@@ -236,7 +236,8 @@ test('planes de una traza: avisa si empeora en cualquiera de sus puntos, no solo
   await comprobarAvisos(r, { ahora: AHORA });
   assert.equal(r.avisos.length, 1, 'el punto malo de la traza manda');
   assert.match(r.avisos[0].body, /de verde a rojo/);
-  const multi = pedidas.filter((u) => u.includes('api.open-meteo.com'));
+  const multi = pedidas.filter((u) => u.includes('/v1/forecast') && !u.includes('models='));
   assert.equal(multi.length, 1, 'una sola descarga con los dos puntos');
+  assert.equal(pedidas.filter((u) => u.includes('models=')).length, 1, 'y una con el acuerdo entre modelos de los dos');
   assert.match(multi[0], /latitude=40\.3000,36\.0100/);
 });

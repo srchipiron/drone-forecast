@@ -42,3 +42,7 @@ export function fmtHora(ms, zona) {
   if (!Number.isFinite(ms)) return '—';
   return formatoHora(zona).format(new Date(ms));
 }
+
+// Un instante que Date puede representar: fuera de ahí, darle formato lanza un
+// error, y un dato así en una copia editada a mano rompía la pantalla siempre.
+export const fechaPosible = (ms) => typeof ms === 'number' && Math.abs(ms) <= 8.64e15;

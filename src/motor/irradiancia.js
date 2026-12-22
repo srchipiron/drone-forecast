@@ -43,7 +43,10 @@ export function irradianciaPanel({ global, directa, difusa, ms, lat, lon, inclin
   const e = sol.elevacion * RAD;
   const cosTheta =
     Math.sin(e) * Math.cos(b) + Math.cos(e) * Math.sin(b) * Math.cos((sol.azimut - orientacion) * RAD);
-  const dni = Math.min(DNI_MAX, directa / Math.sin(e));
+  // La directa es la media de la hora y el sol, el de la media hora: si sale o
+  // se pone dentro de ella, dividir por un seno casi cero daba 700 W/m² al
+  // atardecer. Por debajo de 5° se divide como a 5°.
+  const dni = Math.min(DNI_MAX, directa / Math.max(Math.sin(e), Math.sin(5 * RAD)));
   return Math.max(0, dni * Math.max(0, cosTheta) + difusaCielo + suelo);
 }
 

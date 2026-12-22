@@ -73,7 +73,7 @@ const dir = (h) => (Number.isFinite(h.dir10) ? ` ${puntoCardinal(h.dir10)}` : ''
 
 function fViento(h, ctx) {
   const v = h.viento10;
-  if (!Number.isFinite(v)) return factor('viento', 'Viento', 'sin-dato', '—');
+  if (!Number.isFinite(v)) return factor('viento', 'Viento', 'precaucion', '—', 'Sin dato de viento: míralo antes de salir');
   const estado = v >= VIENTO_NO ? 'no' : v >= VIENTO_PRECAUCION ? 'precaucion' : 'ok';
   const detalle =
     estado === 'no'
@@ -86,7 +86,7 @@ function fViento(h, ctx) {
 
 function fRachas(h, ctx) {
   const r = h.racha10;
-  if (!Number.isFinite(r)) return factor('rachas', 'Rachas', 'sin-dato', '—');
+  if (!Number.isFinite(r)) return factor('rachas', 'Rachas', 'precaucion', '—', 'Sin dato de rachas: mira el viento antes de salir');
   const estado = r >= RACHA_NO ? 'no' : r >= RACHA_PRECAUCION ? 'precaucion' : 'ok';
   const detalle =
     estado === 'no'
@@ -101,7 +101,7 @@ function fLluvia(h) {
   if (TORMENTA.has(h.codigo)) return factor('lluvia', 'Lluvia', 'no', 'Tormenta', 'Rayos, granizo y rachas: busca dónde parar');
   const prob = Number.isFinite(h.probLluvia) ? h.probLluvia : null;
   const mm = Number.isFinite(h.lluvia) ? h.lluvia : null;
-  if (prob === null && mm === null) return factor('lluvia', 'Lluvia', 'sin-dato', '—');
+  if (prob === null && mm === null) return factor('lluvia', 'Lluvia', 'precaucion', '—', 'Sin dato de lluvia: mira el cielo antes de salir');
   const valor = `${prob ?? '—'}% · ${(mm ?? 0).toFixed(1)} mm`;
   if ((mm ?? 0) >= LLUVIA_FUERTE) return factor('lluvia', 'Lluvia', 'no', valor, 'Lluvia fuerte: agua en la calzada y casi no se ve. Mejor esperar');
   if ((mm ?? 0) >= LLUVIA_MODERADA)

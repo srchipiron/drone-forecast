@@ -231,3 +231,35 @@ test('METAR: nuestro intermediario va primero, con todos los cercanos; vale el p
   respuestas = { 'supabase.co/functions/v1/metar': [200, raw('LEGT', 180)] };
   assert.deepEqual((await cargarMetar(40.3, -3.73, 650)).intentos, ['proxy sin METAR reciente']);
 });
+
+test('planes y favoritos: con el acuerdo entre modelos y el relieve dentro, como la pantalla', async () => {
+  const { construirPrevision } = await import('../src/motor/prevision.js');
+  const { ventanasManana } = await import('../src/motor/aviso.js');
+  const { AHORA } = await import('./fixtures/sinteticos.mjs');
+  const { cargarSoloPrevision, cargarPrevisionVarios } = await import('../src/app/datos.js');
+  const base = respuestaOpenMeteo({ viento: 3 });
+  const t = base.hourly.time;
+  const nueve = t.map(() => 9);
+  const consenso = { hourly: { time: t, wind_speed_10m_a: base.hourly.wind_speed_10m, wind_speed_10m_b: nueve, wind_speed_10m_c: nueve, wind_speed_10m_d: nueve, wind_speed_10m_e: nueve } };
+  respuestas = { 'models=': [200, consenso], '/v1/elevation': [200, { elevation: [800, ...Array(16).fill(600)] }], '/v1/forecast': [200, base] };
+  const lugar = { nombre: 'Casa', lat: 41.11, lon: -3.11 };
+  const meteo = await cargarSoloPrevision(lugar.lat, lugar.lon);
+  // El principal ve 3 m/s; cuatro de cinco modelos, 9: no se avisa de una ventana verde.
+  assert.equal(ventanasManana([{ lugar, meteo }], { ajustes: {}, ahora: AHORA }).length, 0);
+  const p = construirPrevision({ meteo, lugar, ajustes: {}, ahora: AHORA });
+  assert.equal(p.actual.viento10, 9);
+  assert.ok(p.relieve.factor > 1.1, 'y en lo alto del cerro, con su aceleración');
+  // En moto no se piden (son datos móviles) y el relieve ya visto no se repite.
+  pedidas.length = 0;
+  assert.equal((await cargarSoloPrevision(lugar.lat, lugar.lon, { conConsenso: false })).consenso, undefined);
+  assert.equal(pedidas.length, 1);
+  await cargarSoloPrevision(lugar.lat, lugar.lon);
+  assert.equal(pedidas.filter((u) => u.includes('elevation')).length, 0);
+  // Varios puntos: cada uno con lo suyo; si el acuerdo falla, sigue la previsión.
+  respuestas = { 'models=': [200, [consenso, { hourly: { time: t, wind_speed_10m_a: nueve, wind_speed_10m_b: nueve } }]], '/v1/elevation': [500, {}], '/v1/forecast': [200, [base, base]] };
+  const dos = await cargarPrevisionVarios([{ lat: 41.2, lon: -3 }, { lat: 41.3, lon: -3 }]);
+  assert.deepEqual(dos.map((m) => m.consenso.get(t[0] * 1000).modelos), [5, 2]);
+  assert.equal(dos[0].relieve, undefined);
+  respuestas['models='] = [500, {}];
+  assert.equal((await cargarPrevisionVarios([{ lat: 41.2, lon: -3 }, { lat: 41.3, lon: -3 }])).length, 2);
+});

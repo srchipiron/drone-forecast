@@ -5,9 +5,9 @@ import { CAPAS, leerFormas, leerZonas, resumenZonas, urlConsultaEnaire, urlForma
 import { URL_KP, leerKp } from '../motor/kp.js';
 import { leerNubesAltura, leerNubesRejilla, rejillaNubes, urlNubesAltura, urlNubesRejilla } from '../motor/nubes.js';
 import { urlRejillaTiempo, veredictosRejilla } from '../motor/rejilla.js';
-import { MODELOS_SEGUROS, leerBusqueda, leerConsenso, leerPrevision, sumarAlConsenso, urlBusqueda, urlConsenso, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
+import { MODELOS_SEGUROS, leerBusqueda, leerConsenso, leerPrevision, sumarAlConsenso, urlBusqueda, urlConsenso, urlConsensoVarios, urlPrevision, urlPrevisionVarios } from '../motor/meteo.js';
 import { MODELOS_CONJUNTO, URLS_WN3, WN3, leerConjuntos, leerWN3, urlConjunto, urlWN3 } from '../motor/conjunto.js';
-import { leerRelieve, urlRelieve } from '../motor/relieve.js';
+import { SITIOS_RELIEVE, leerRelieve, leerRelieveVarios, urlRelieve, urlRelieveVarios } from '../motor/relieve.js';
 import { ESTACIONES, FUENTES_METAR, VIGENCIA, distanciaKm, estacionesCercanas, leerMetar, modeloEnEstacion, observacion, recortarModelo, urlProxyMetar } from '../motor/metar.js';
 import { antiguedadDias, desdeOMM, satValido } from '../motor/satelites.js';
 import { almacen } from './almacen.js';
@@ -110,10 +110,9 @@ export async function cargarPrevision(lat, lon, opciones) {
   return { meteo, ...extras };
 }
 
-// Solo la previsión, sin el consenso entre modelos: para el resumen de los
-// favoritos basta y es la mitad de peticiones.
-export async function cargarSoloPrevision(lat, lon) {
-  return leerPrevision(await pedir(urlPrevision(lat, lon)));
+// La previsión de un sitio que no es el de la pantalla (un favorito, un plan).
+export async function cargarSoloPrevision(lat, lon, op) {
+  return (await cargarPrevisionVarios([{ lat, lon }], op))[0];
 }
 
 // El historial de cambios (va en la precarga: se lee también sin conexión).
@@ -123,13 +122,48 @@ export async function cargarNovedades() {
   return r.text();
 }
 
-// La previsión de varios puntos (una traza, varios sitios) en una petición.
-export async function cargarPrevisionVarios(puntos) {
-  if (puntos.length === 1) return [await cargarSoloPrevision(puntos[0].lat, puntos[0].lon)];
-  const json = await pedir(urlPrevisionVarios(puntos), 25000);
+/**
+ * La previsión de varios puntos (una traza, varios sitios) en una petición; y,
+ * salvo en moto, con el acuerdo entre modelos y el relieve de cada punto, que
+ * viajan dentro (`consenso`, `relieve`) y construirPrevision usa. Sin ellos,
+ * un plan o el aviso de mañana salían en verde donde la pantalla decía rojo.
+ * Los conjuntos (escenarios) no: son seis peticiones pesadas por sitio.
+ */
+export async function cargarPrevisionVarios(puntos, { conConsenso = true } = {}) {
+  const [json, consensos, relieves] = await Promise.all([
+    puntos.length === 1 ? pedir(urlPrevision(puntos[0].lat, puntos[0].lon)) : pedir(urlPrevisionVarios(puntos), 25000),
+    conConsenso ? pedirConsenso((modelos) => urlConsensoVarios(puntos, modelos)).catch(() => null) : null,
+    conConsenso ? relievesDe(puntos) : null,
+  ]);
   const lista = Array.isArray(json) ? json : [json];
   if (lista.length !== puntos.length) throw new Error('La previsión no cuadra con los puntos pedidos');
-  return lista.map((r) => leerPrevision(r));
+  const cs = consensos && (Array.isArray(consensos) ? consensos : [consensos]);
+  return lista.map((r, i) => {
+    const meteo = leerPrevision(r);
+    if (cs?.length === puntos.length) meteo.consenso = leerConsenso(cs[i]);
+    if (relieves?.[i]) meteo.relieve = relieves[i];
+    return meteo;
+  });
+}
+
+// El relieve no cambia: lo ya descargado se recuerda mientras la app esté
+// abierta. Lo que falle queda en null (sin corrección).
+const relievesVistos = new Map();
+async function relievesDe(puntos) {
+  const clave = (p) => `${p.lat},${p.lon}`;
+  const faltan = puntos.filter((p) => !relievesVistos.has(clave(p)));
+  const grupos = [];
+  for (let i = 0; i < faltan.length; i += SITIOS_RELIEVE) grupos.push(faltan.slice(i, i + SITIOS_RELIEVE));
+  await Promise.all(
+    grupos.map(async (g) => {
+      try {
+        leerRelieveVarios(await pedir(urlRelieveVarios(g), 20000), g.length).forEach((r, i) => r && relievesVistos.set(clave(g[i]), r));
+      } catch {
+        /* sin relieve */
+      }
+    }),
+  );
+  return puntos.map((p) => relievesVistos.get(clave(p)) ?? null);
 }
 
 // Los escenarios de cada modelo, cada uno en su petición: si uno falla (o
@@ -165,14 +199,15 @@ async function cargarWN3(lat, lon) {
 // El acuerdo entre modelos va en una sola petición: si Open-Meteo rechaza un
 // modelo (lo retira o le cambia el nombre), se rechaza entera. Entonces se
 // pide otra vez solo con los de siempre.
-async function cargarConsenso(lat, lon, { extra = '', ms = 20000 } = {}) {
+async function pedirConsenso(url, ms = 20000) {
   try {
-    return await pedir(urlConsenso(lat, lon) + extra, ms);
+    return await pedir(url(), ms);
   } catch (e) {
     if (!/HTTP 400/.test(e?.message)) throw e;
-    return pedir(urlConsenso(lat, lon, MODELOS_SEGUROS) + extra, ms);
+    return pedir(url(MODELOS_SEGUROS), ms);
   }
 }
+const cargarConsenso = (lat, lon, { extra = '', ms } = {}) => pedirConsenso((modelos) => urlConsenso(lat, lon, modelos) + extra, ms);
 
 export function leerDescarga({ meteo, consenso, conjunto, relieve, metar }, lugar = null) {
   return {

@@ -75,17 +75,21 @@ export function sumarAlConsenso(consenso, modelo, serie) {
 const BASE = 'https://api.open-meteo.com/v1/forecast';
 const COMUNES = 'wind_speed_unit=ms&timezone=auto&timeformat=unixtime&forecast_days=7';
 
+// También el día de ayer: a las 00:10 hace falta saber si llovió o heló en
+// las horas de antes (fachada seca, asfalto mojado, placas de hielo).
+const AYER = '&past_days=1';
+
 function coord(x) {
   return Number(x).toFixed(4);
 }
 
 export function urlPrevision(lat, lon) {
-  return `${BASE}?latitude=${coord(lat)}&longitude=${coord(lon)}&hourly=${VARIABLES.join(',')}&${COMUNES}`;
+  return `${BASE}?latitude=${coord(lat)}&longitude=${coord(lon)}&hourly=${VARIABLES.join(',')}&${COMUNES}${AYER}`;
 }
 
 /** Lo mismo para varios puntos en una sola petición (la respuesta es una lista, en orden). */
 export function urlPrevisionVarios(puntos) {
-  return `${BASE}?latitude=${puntos.map((p) => coord(p.lat)).join(',')}&longitude=${puntos.map((p) => coord(p.lon)).join(',')}&hourly=${VARIABLES.join(',')}&${COMUNES}`;
+  return `${BASE}?latitude=${puntos.map((p) => coord(p.lat)).join(',')}&longitude=${puntos.map((p) => coord(p.lon)).join(',')}&hourly=${VARIABLES.join(',')}&${COMUNES}${AYER}`;
 }
 
 // Los que llevan años en Open-Meteo: si la petición con todos se rechaza
@@ -94,6 +98,11 @@ export const MODELOS_SEGUROS = ['ecmwf_ifs025', 'gfs_seamless', 'icon_seamless',
 
 export function urlConsenso(lat, lon, modelos = MODELOS_CONSENSO) {
   return `${BASE}?latitude=${coord(lat)}&longitude=${coord(lon)}&hourly=wind_speed_10m,wind_gusts_10m&models=${modelos.join(',')}&${COMUNES}`;
+}
+
+/** El acuerdo entre modelos en varios puntos, en una sola petición. */
+export function urlConsensoVarios(puntos, modelos = MODELOS_CONSENSO) {
+  return `${BASE}?latitude=${puntos.map((p) => coord(p.lat)).join(',')}&longitude=${puntos.map((p) => coord(p.lon)).join(',')}&hourly=wind_speed_10m,wind_gusts_10m&models=${modelos.join(',')}&${COMUNES}`;
 }
 
 export function urlBusqueda(texto) {
@@ -116,6 +125,18 @@ export function zonaValida(zona) {
   }
 }
 
+// El código del tiempo y la visibilidad son de un instante. Si el tramo
+// empieza bien y acaba en tormenta, lluvia helada, niebla o nieve, vale lo
+// malo; y de la visibilidad, la peor de las dos.
+const GRAVES = [[95, 96, 99], [56, 57, 66, 67], [45, 48], [71, 73, 75, 77, 85, 86]];
+function codigoTramo(a, b) {
+  for (const grupo of GRAVES) {
+    if (grupo.includes(a)) return a;
+    if (grupo.includes(b)) return b;
+  }
+  return a ?? b;
+}
+
 export function leerPrevision(json) {
   const h = json?.hourly;
   if (!h || !Array.isArray(h.time)) throw new Error('La respuesta de Open-Meteo no trae horas');
@@ -126,6 +147,10 @@ export function leerPrevision(json) {
   // instante siguiente (la última hora se queda sin ellos).
   const sig = (nombre, k) => num(col(nombre)[k + 1]);
   const tramo = (nombre, k) => vientoTramo(num(col(nombre)[k]), num(col(nombre)[k + 1]));
+  const vis = (k) => {
+    const v = [num(col('visibility')[k]), num(col('visibility')[k + 1])].filter((x) => x !== null);
+    return v.length ? Math.min(...v) : null;
+  };
   // La última hora no tiene «instante siguiente»: sin lluvia, rachas ni
   // radiación saldría mejor de lo que es (sin rachas, verde). Se descarta.
   const tiempos = h.time.length > 1 ? h.time.slice(0, -1) : h.time;
@@ -135,9 +160,9 @@ export function leerPrevision(json) {
     td: num(col('dew_point_2m')[k]),
     probLluvia: sig('precipitation_probability', k),
     lluvia: sig('precipitation', k),
-    codigo: num(col('weather_code')[k]),
+    codigo: codigoTramo(num(col('weather_code')[k]), num(col('weather_code')[k + 1])),
     nubes: num(col('cloud_cover')[k]),
-    visibilidad: num(col('visibility')[k]),
+    visibilidad: vis(k),
     // El viento del tramo: el mayor del principio y del final (vientoTramo).
     niveles: {
       10: tramo('wind_speed_10m', k),
@@ -160,7 +185,8 @@ export function leerPrevision(json) {
   return {
     horas,
     zona: zonaValida(json.timezone) ? json.timezone : 'UTC',
-    elevacion: num(json.elevation) ?? 0,
+    // null si no viene: un 0 daría por buena la altura de una zona sobre el mar.
+    elevacion: num(json.elevation),
   };
 }
 

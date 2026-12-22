@@ -66,7 +66,7 @@ export function crearRutasUI({ esc, ajustes }) {
     // Si ya se enseña una previsión, se sigue enseñando mientras llega la nueva: sin repintar.
     if (!conDatos) pintar();
     try {
-      const meteos = await cargarPrevisionVarios(muestras);
+      const meteos = await cargarPrevisionVarios(muestras, { conConsenso: false });
       if (datos.get(ruta.id)?.clave !== clave) return;
       datos.set(ruta.id, { estado: 'listo', muestras, clave, meteos, t: Date.now() });
     } catch (e) {

@@ -13,7 +13,7 @@ import { misionActiva } from './misiones.js';
 import { antiguedadDias, contarVisibles } from './satelites.js';
 import { irradianciaPanel } from './irradiancia.js';
 import { evaluarHora } from './veredicto.js';
-import { mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
+import { aunSirve, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
 import { mezclaViento, nivelesConMezcla, pendienteViento, rachaEnAltura, vientoEnAltura } from './viento.js';
 
 export const AJUSTES_INICIALES = {
@@ -41,12 +41,6 @@ export const AJUSTES_INICIALES = {
   // Los drones que tiene el piloto, para comparar el veredicto de ahora con cada uno.
   misDrones: [],
 };
-
-// La hora en curso cuenta para la ventana mientras le queden al menos 20 min:
-// lo que tarda montar, calibrar y despegar (o equiparse y arrancar la moto).
-// A las 12:55, «ventana 12:00-13:00» es una ventana que ya no se puede usar.
-const QUEDA_MINIMO = 20 * 60000;
-const aunSirve = (ahora) => (h) => h.ms + 3600000 - QUEDA_MINIMO > ahora;
 
 // Contar satélites es lo más caro de la previsión (posición de cada uno,
 // cada hora). Con las mismas órbitas, sitio, hora y altura sale lo mismo:
@@ -122,16 +116,18 @@ function horasDesdeHelada(horas, k) {
   return null;
 }
 
+// null si no se conocen las n horas previas: no se da por seco lo que no se sabe.
 function sumaPrevia(horas, k, n) {
+  if (k < n) return null;
   let s = 0;
   let alguna = false;
-  for (let j = Math.max(0, k - n); j < k; j++) {
+  for (let j = k - n; j < k; j++) {
     if (Number.isFinite(horas[j].lluvia)) {
       s += horas[j].lluvia;
       alguna = true;
     }
   }
-  return alguna ? s : k === 0 ? 0 : null;
+  return alguna ? s : null;
 }
 
 // La racha a 10 m cuando se corrige el viento. Si la mezcla de modelos lo
@@ -154,6 +150,7 @@ function desplazar(grupos, ajuste) {
 /**
  * @param {object} p
  * @param {{horas: object[], zona: string, elevacion: number}} p.meteo  leerPrevision()
+ *   (planes y favoritos traen dentro su `consenso` y su `relieve`)
  * @param {Map} [p.consenso]  leerConsenso()
  * @param {Map} [p.conjunto]  leerConjuntos(): los escenarios del viento de cada modelo
  * @param {number[]|null} [p.relieve]  leerRelieve(): alturas del entorno
@@ -164,7 +161,7 @@ function desplazar(grupos, ajuste) {
  * @param {object} p.ajustes
  * @param {number} [p.ahora]
  */
-export function construirPrevision({ meteo, consenso = new Map(), conjunto = new Map(), relieve = null, observacion = null, kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
+export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map(), conjunto = new Map(), relieve = meteo.relieve ?? null, observacion = null, kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
   const aj = normalizarAjustes(ajustes);
   const dron = dronPorId(aj.dron, aj.personalizado);
   const mision = misionActiva(aj);

@@ -10,7 +10,7 @@
 // hay verde que quepa).
 
 import { distanciaKm } from './traza.js';
-import { fechasEntre, partesLocales } from './trabajos.js';
+import { esFecha, fechasEntre, partesLocales } from './trabajos.js';
 import { doblar, escIcs, fechaIcs } from './planificado.js';
 
 // Nueve horas: la jornada ordinaria máxima del Estatuto de los Trabajadores
@@ -58,13 +58,12 @@ export const diaSemana = (clave) => new Date(`${clave}T12:00:00Z`).getUTCDay();
 const VOLABLE = new Set(['ok', 'precaucion', 'sin-prevision']);
 const MAX_PERMUTAR = 5;
 
-const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 /** Ajustes de la agenda guardados o del formulario: lo que no vale, fuera. */
 export function ajustesAgenda(a) {
   const x = a && typeof a === 'object' ? a : {};
   const b = x.base;
   const base = b && Number.isFinite(b.lat) && Number.isFinite(b.lon) && Math.abs(b.lat) <= 90 && Math.abs(b.lon) <= 180 ? { nombre: String(b.nombre ?? '').slice(0, 120), lat: b.lat, lon: b.lon } : null;
-  const fecha = (s) => (typeof s === 'string' && FECHA.test(s) ? s : null);
+  const fecha = (s) => (esFecha(s) ? s : null);
   const j = Number(x.jornadaMax);
   const o = Number(x.salidaOficina);
   return {

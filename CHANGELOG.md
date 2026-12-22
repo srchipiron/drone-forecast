@@ -39,8 +39,8 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 
 - **El viento medido en el aeropuerto (METAR):** si hay un aeropuerto a
   menos de 30 km (y sin más de 300 m de desnivel; si el más cercano está
-  cerrado, el siguiente), la app lee su último METAR y lo compara con lo que daban los modelos allí a esa misma hora. Si
-  el aeropuerto mide más (o menos) viento, la previsión de tu sitio se
+  cerrado, el siguiente), la app lee su último METAR y lo compara con lo
+  que daban los modelos allí a esa misma hora. Si el aeropuerto mide más (o menos) viento, la previsión de tu sitio se
   corrige con esa diferencia: entera ahora, el 37 % a las 3 h y nada a las
   12 h. En «Condiciones ahora» sale «Medido en Getafe: 30 km/h» con lo que
   daban los modelos y cuánto corrige; y si mide bastante más de lo previsto,
@@ -56,8 +56,28 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   acierta más que cualquiera de ellos solo. En el detalle del viento verás
   «media de 6 modelos» y, si el principal decía otra cosa, cuánto. Las
   rachas siguen mirando el peor modelo, y la probabilidad, los escenarios.
-  En la agenda, los favoritos y las rutas se sigue usando solo el modelo
-  principal (se descarga uno por sitio).
+- **Los planes, los trabajos, la agenda y el aviso de «mañana se puede
+  volar» ya miran lo mismo que la pantalla:** usaban un solo modelo y sin el
+  relieve, y podían salir en verde donde la pantalla decía rojo. Ahora usan
+  también la media de los modelos y el relieve. Solo les faltan los
+  escenarios de viento y el METAR, que se miran en la pantalla. Las rutas en
+  moto siguen con el modelo principal.
+- **Fallos encontrados en una revisión completa del cálculo:**
+  - Una hora que acababa en tormenta o en niebla podía salir en verde o en
+    ámbar. Ahora vale lo peor del principio y del final.
+  - Si no llegan las rachas, la lluvia o la irradiancia, la hora sale en
+    ámbar: antes contaba como buena.
+  - Termografía fotovoltaica: al amanecer y al atardecer daba por buena la
+    irradiancia en paneles al este o al oeste (unos 700 W/m² con el sol en el
+    horizonte).
+  - En trabajos con traza o varios puntos, la «mejor ventana» del informe era
+    la del primer punto. Ahora sale del peor.
+  - De madrugada ya se tiene en cuenta la lluvia y la helada de la noche
+    anterior.
+  - Los planes y trabajos no proponen una hora que está a punto de acabar.
+  - Una copia de seguridad estropeada ya no puede dejar la app sin abrir la
+    lista de planes o el diario.
+  - La agenda con muchos trabajos no se recalcula cada vez que se repinta.
 - **El viento de cada hora, el peor de la hora:** el tramo de 14 a 15 h
   usaba el viento de las 14:00 en punto; si a las 15:00 ya soplaba fuerte,
   no se veía. Ahora cuenta el mayor de los dos, como ya se hacía con las

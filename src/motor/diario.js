@@ -3,6 +3,8 @@
 // experiencia: si los vuelos en ámbar salen siempre bien, el margen es
 // demasiado prudente; si los verdes salen regular, demasiado optimista.
 
+import { fechaPosible } from './unidades.js';
+
 export const VALORACIONES = { bien: 'Bien', regular: 'Regular', mal: 'Mal' };
 export const MAXIMO_ENTRADAS = 500;
 
@@ -61,7 +63,7 @@ export function diarioValido(lista) {
     (e) =>
       e &&
       typeof e.id === 'string' &&
-      Number.isFinite(e.ms) &&
+      fechaPosible(e.ms) &&
       e.lugar &&
       Number.isFinite(e.lugar.lat) &&
       Number.isFinite(e.lugar.lon) &&

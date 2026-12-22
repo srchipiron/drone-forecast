@@ -56,6 +56,8 @@ function fRachas(h, ctx) {
     estado = 'precaucion';
     detalle = `${NOMBRES_MODELO[m.modelo] ?? m.modelo} ve rachas de ${fmtViento(m.valor, ajustes.unidades)}, por encima del límite de tu dron`;
   }
+  // Como el viento: sin dato, ámbar, nunca verde.
+  if (estado === 'sin-dato') return factor('rachas', 'Rachas', 'precaucion', '—', 'Sin dato de rachas: mira tú el viento antes de despegar');
   return factor('rachas', 'Rachas', estado, fmtViento(h.rachaAlt, ajustes.unidades), detalle);
 }
 
@@ -105,7 +107,7 @@ function fLluvia(h, ctx) {
   const ip = Boolean(ctx.dron.ip);
   const prob = Number.isFinite(h.probLluvia) ? h.probLluvia : null;
   const mm = Number.isFinite(h.lluvia) ? h.lluvia : null;
-  if (prob === null && mm === null) return factor('lluvia', 'Lluvia', 'sin-dato', '—');
+  if (prob === null && mm === null) return factor('lluvia', 'Lluvia', 'precaucion', '—', 'Sin dato de lluvia: mira el cielo antes de despegar');
   let estado = 'ok';
   if ((mm ?? 0) > 0.3 || (prob ?? 0) >= 70 || NIEVE.has(h.codigo)) estado = ip ? 'precaucion' : 'no';
   else if ((mm ?? 0) > 0 || (prob ?? 0) >= 30) estado = 'precaucion';

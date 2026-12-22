@@ -33,8 +33,14 @@ export function puntosRelieve(lat, lon) {
   return puntos;
 }
 
-export function urlRelieve(lat, lon) {
-  const p = puntosRelieve(lat, lon);
+export const urlRelieve = (lat, lon) => urlRelieveVarios([{ lat, lon }]);
+
+// La API acepta 100 coordenadas por petición y cada sitio lleva 17.
+export const SITIOS_RELIEVE = 5;
+
+/** Lo mismo para varios sitios (hasta SITIOS_RELIEVE) en una petición. */
+export function urlRelieveVarios(sitios) {
+  const p = sitios.flatMap((s) => puntosRelieve(s.lat, s.lon));
   return `https://api.open-meteo.com/v1/elevation?latitude=${p.map((x) => x.lat.toFixed(5)).join(',')}&longitude=${p.map((x) => x.lon.toFixed(5)).join(',')}`;
 }
 
@@ -46,6 +52,14 @@ export function leerRelieve(json) {
   // El mar sale a 0 (o algo menos): es terreno llano para el viento.
   const alturas = e.map((v) => (typeof v === 'number' && Number.isFinite(v) && v > -500 && v < 9000 ? Math.max(0, v) : NaN));
   return alturas.every(Number.isFinite) ? alturas : null;
+}
+
+/** Las alturas de cada uno de los `cuantos` sitios de urlRelieveVarios (null el que no cuadre). */
+export function leerRelieveVarios(json, cuantos) {
+  const e = json?.elevation;
+  const n = 1 + RADIOS.length * DIRECCIONES;
+  if (!Array.isArray(e) || e.length !== n * cuantos) return Array(cuantos).fill(null);
+  return Array.from({ length: cuantos }, (_, i) => leerRelieve({ elevation: e.slice(i * n, (i + 1) * n) }));
 }
 
 // Factor de posición en la cima (EN 1991-1-4, A.3, «upwind section» en x = 0):

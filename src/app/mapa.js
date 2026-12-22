@@ -44,6 +44,8 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
 
   function pintar() {
     const { width: ancho, height: alto } = caja.getBoundingClientRect();
+    // Más allá de los polos no hay mapa: el centro no sale de él.
+    c.y = Math.max(0, Math.min(2 ** zoom, c.y));
     const vistas = new Set();
     for (const t of teselasVisibles(c.x, c.y, zoom, ancho, alto)) {
       const clave = `${t.z}/${t.i}/${t.y}`;

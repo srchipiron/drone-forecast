@@ -292,6 +292,23 @@ test('rachas: el rojo es de la previsión principal; si solo otro modelo las ve 
   assert.equal(f(prev({ racha: 15 }, { dron: 'flip' }, { consenso }).actual, 'rachas').estado, 'no');
 });
 
+test('rachas: con tres modelos o más, la mayor de la mezcla y la principal', () => {
+  const ms = Date.parse('2026-06-21T08:00:00Z');
+  const con = (rachas, extra = {}) => prev(extra, { dron: 'flip' }, { consenso: new Map([[ms, { dispersion: 0, modelos: 5, valores: {}, rachas }]]) }).actual;
+  // Sin el 5 ni el 13: 9, 10 y 11; y Météo-France (13), el 40 %.
+  const h = con({ ecmwf_ifs025: 5, gfs_seamless: 9, icon_seamless: 10, ukmo_seamless: 11, meteofrance_seamless: 13 });
+  assert.ok(Math.abs(h.racha10 - (10 * 0.6 + 13 * 0.4)) < 1e-9, `${h.racha10}`);
+  assert.equal(f(h, 'rachas').estado, 'no', 'la mezcla pasa el límite aunque la principal dé 5');
+  // Tranquilos todos, pero la principal ve 15: no se rebaja.
+  const p = con({ ecmwf_ifs025: 4, gfs_seamless: 4, icon_seamless: 4 }, { racha: 15 });
+  assert.equal(p.racha10, 15);
+  assert.equal(f(p, 'rachas').estado, 'no');
+  assert.doesNotMatch(f(p, 'rachas').detalle, /media de los modelos/);
+  // La racha nunca queda por debajo del viento medio.
+  const v = prev({}, {}, { consenso: new Map([[ms, { dispersion: 0, modelos: 3, valores: { a: 9, b: 9, c: 9 }, rachas: { a: 6, b: 6, c: 6 } }]]) }).actual;
+  assert.ok(v.racha10 >= v.viento10);
+});
+
 test('tormenta posible: con aire muy inestable, ámbar aunque el modelo no la pinte; estable, verde', () => {
   const t = (cape, li, extra = {}) => {
     const r = respuestaOpenMeteo(extra);

@@ -14,7 +14,7 @@ import { antiguedadDias, contarVisibles } from './satelites.js';
 import { irradianciaPanel } from './irradiancia.js';
 import { evaluarHora } from './veredicto.js';
 import { aunSirve, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
-import { mezclaViento, nivelesConMezcla, pendienteViento, rachaEnAltura, vientoEnAltura } from './viento.js';
+import { mezclaRachas, mezclaViento, nivelesConMezcla, pendienteViento, rachaEnAltura, vientoEnAltura } from './viento.js';
 
 export const AJUSTES_INICIALES = {
   // Para qué se usa la app: volar un dron o ir en moto (semáforo y pantallas distintos).
@@ -130,14 +130,17 @@ function sumaPrevia(horas, k, n) {
   return alguna ? s : null;
 }
 
-// La racha a 10 m cuando se corrige el viento. Si la mezcla de modelos lo
-// sube, la racha del principal sube lo mismo (si no, quedaría por debajo del
-// viento medio); si lo baja, se deja, que es lo prudente. La corrección del
-// METAR la mueve en los dos sentidos: es una medida. Y en el tramo del METAR,
-// si la racha medida es mayor, sube hacia ella: del todo en el aeropuerto,
-// menos cuanto más lejos.
-function rachaCorregida(h, mezcla, ajuste, obs) {
-  let r = Number.isFinite(h.racha10) ? Math.max(0, h.racha10 + Math.max(0, mezcla || 0) + ajuste) : h.racha10;
+// La racha a 10 m. Con bastantes modelos, la mayor de la mezcla de las suyas
+// (viento.js) y la del principal, que ningún otro modelo rebaja.
+// Sin ella, la del principal: si la mezcla del viento lo sube, sube lo mismo
+// (si no, quedaría por debajo del viento medio); si lo baja, se deja, que es
+// lo prudente. La corrección del METAR la mueve en los dos sentidos: es una
+// medida. Y en el tramo del METAR, si la racha medida es mayor, sube hacia
+// ella: del todo en el aeropuerto, menos cuanto más lejos.
+function rachaCorregida(h, { rachas, mezcla, ajuste, obs }) {
+  const sube = mezcla ? Math.max(0, mezcla.valor - h.niveles[10] || 0) : 0;
+  const de = rachas ? Math.max(rachas.valor, mezcla?.valor ?? 0, Number.isFinite(h.racha10) ? h.racha10 : 0) : Number.isFinite(h.racha10) ? h.racha10 + sube : h.racha10;
+  let r = Number.isFinite(de) ? Math.max(0, de + ajuste) : de;
   if (ajuste && Number.isFinite(obs.racha) && obs.ms >= h.ms - 3600000 && obs.ms < h.ms + 3600000) {
     const base = Number.isFinite(r) ? r : 0;
     r = base + Math.max(0, obs.racha - base) * pesoDistancia(obs.estacion?.km);
@@ -186,17 +189,18 @@ export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map
     // la mezcla. Sin bastantes modelos (en moto no se piden), el principal.
     const cons = consenso.get(original.ms);
     const mezcla = mezclaViento(cons?.valores, (original.ms - ahora) / 3600000);
+    const rachas = mezclaRachas(cons?.rachas, (original.ms - ahora) / 3600000);
     // Y lo que mide ahora el aeropuerto cercano (metar.js): su diferencia con
     // los modelos se suma, cada vez menos, a las próximas horas.
     const peso = moto ? 0 : pesoObservacion(observacion, original.ms);
     const ajuste = peso > 0.02 ? observacion.diferencia * peso : 0;
     const v10 = (mezcla?.valor ?? original.niveles[10]) + ajuste;
-    const base = mezcla || ajuste
+    const base = mezcla || rachas || ajuste
       ? {
           ...original,
           niveles: nivelesConMezcla(original.niveles, Number.isFinite(v10) ? Math.max(0, v10) : null),
           // La racha se mueve con el viento, y hacia la medida en el METAR.
-          racha10: rachaCorregida(original, mezcla ? mezcla.valor - original.niveles[10] : 0, ajuste, observacion),
+          racha10: rachaCorregida(original, { rachas, mezcla, ajuste, obs: observacion }),
         }
       : original;
     const modelo = vientoEnAltura(base.niveles, altitud);
@@ -206,6 +210,7 @@ export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map
       // La mezcla y, para enseñarlo al lado, lo que decía el principal solo.
       mezcla: mezcla && { ...mezcla, principal10: original.niveles[10] },
       observado: ajuste ? { ...observacion, peso, frescura: frescuraObservacion(observacion, original.ms), ajuste, edadMin: Math.round((ahora - observacion.ms) / 60000) } : null,
+      rachaDeMezcla: Boolean(rachas && !(original.racha10 >= rachas.valor)),
       viento10: base.niveles[10],
       vientoAlt: viento.valor,
       estimado: viento.estimado,

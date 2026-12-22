@@ -3,6 +3,9 @@
 // dentro, que se abre aquí con DecompressionStream (sin librerías).
 
 const MAX_BYTES = 20 * 1024 * 1024;
+// Un ZIP pequeño puede ocupar gigas al abrirse y dejar colgado el móvil. Una
+// ruta de miles de puntos no pasa de unos pocos MB.
+const MAX_ABIERTO = 50 * 1024 * 1024;
 
 const u16 = (v, i) => v.getUint16(i, true);
 const u32 = (v, i) => v.getUint32(i, true);
@@ -43,7 +46,19 @@ async function sacarDelZip(datos, e) {
   if (e.metodo === 0) return new TextDecoder().decode(trozo);
   if (e.metodo !== 8 || typeof DecompressionStream !== 'function') throw new Error('Este navegador no sabe abrir ese KMZ.');
   const flujo = new Blob([trozo]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Response(flujo).text();
+  const lector = flujo.getReader();
+  const texto = new TextDecoder();
+  let salida = '';
+  for (let total = 0; ; ) {
+    const { done, value } = await lector.read();
+    if (done) return salida + texto.decode();
+    total += value.length;
+    if (total > MAX_ABIERTO) {
+      await lector.cancel();
+      throw new Error('El KMZ es demasiado grande al abrirlo (máximo 50 MB).');
+    }
+    salida += texto.decode(value, { stream: true });
+  }
 }
 
 /** El texto de la traza de un fichero elegido (KML, KMZ, WPML o GPX). */

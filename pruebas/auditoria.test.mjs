@@ -178,4 +178,27 @@ test('almacén roto: ajustes, lugar y favoritos no tumban el arranque', async ()
     assert.deepEqual(diarioValido([{ id: 'a', ms: 1e300, lugar: LUGAR, valoracion: 'bien', prevision: { estado: 'ok' } }]), []);
     assert.deepEqual(ajustesAgenda({ fijados: { t1: ['2026-06-99', '2026-06-23'] } }).fijados, { t1: ['2026-06-23'] });
   });
+
+  test('luz: sin vuelo nocturno permitido, la hora vale lo que valga su final', () => {
+    // Noviembre en Madrid: el 12, a las 18:00 el sol está ya puesto y a −6° a las 18:31.
+    const enFecha = (medianoche, ajustes) => {
+      const r = respuestaOpenMeteo();
+      const t0 = Date.parse(medianoche) / 1000;
+      r.hourly.time = r.hourly.time.map((_, k) => t0 + k * 3600);
+      const p = construirPrevision({ meteo: leerPrevision(r), lugar: LUGAR, ajustes, ahora: t0 * 1000 });
+      return (h) => factorDe(p.dias[0].horas[h], 'luz');
+    };
+    const no = enFecha('2026-11-11T23:00:00Z', {});
+    assert.deepEqual([12, 17, 18, 19].map((h) => no(h).estado), ['ok', 'ok', 'no', 'no']);
+    assert.equal(no(18).valor, 'Se hace de noche');
+    // El 5 de febrero se pone hacia las 18:40: verde a media hora, ámbar al final.
+    const febrero = enFecha('2027-02-04T23:00:00Z', {})(18);
+    assert.equal(febrero.estado, 'precaucion');
+    assert.match(febrero.detalle, /se pone antes de que acabe/);
+    assert.equal(enFecha('2027-02-04T23:00:00Z', { permitirNoche: true })(18).estado, 'ok');
+    // Con permiso, como siempre (a media hora). Y la mañana no cambia.
+    const si = enFecha('2026-11-11T23:00:00Z', { permitirNoche: true });
+    assert.deepEqual([17, 18, 19].map((h) => si(h).estado), ['ok', 'precaucion', 'precaucion']);
+    assert.deepEqual([6, 7, 8].map((h) => no(h).valor), [6, 7, 8].map((h) => si(h).valor));
+  });
 }

@@ -210,6 +210,8 @@ export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map
       rachaAlt: rachaEnAltura(base.racha10, base.niveles[10], viento.valor),
       dirAlt: altitud >= 60 && Number.isFinite(base.dir120) ? base.dir120 : base.dir10,
       solElev: posicionSol(base.ms + 1800000, lugar.lat, lugar.lon).elevacion,
+      // Con el vuelo nocturno sin permitir, la luz se juzga con la del final (fLuz).
+      solFin: posicionSol(base.ms + 3600000, lugar.lat, lugar.lon).elevacion,
       techo: techoNubes(base.temp, base.td),
       radiacionPanel: irradianciaPanel({
         global: base.radiacion,

@@ -62,6 +62,10 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   también la media de los modelos y el relieve. Solo les faltan los
   escenarios de viento y el METAR, que se miran en la pantalla. Las rutas en
   moto siguen con el modelo principal.
+- **La última hora de la tarde, según cómo acaba:** si no tienes permitido el
+  vuelo nocturno, la luz se juzga por el final de la hora. Antes, la última
+  podía salir en ámbar con media hora de noche dentro. Las ventanas de tarde
+  pueden acortarse hasta una hora.
 - **Fallos encontrados en una revisión completa del cálculo:**
   - Una hora que acababa en tormenta o en niebla podía salir en verde o en
     ámbar. Ahora vale lo peor del principio y del final.

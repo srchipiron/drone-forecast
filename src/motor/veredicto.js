@@ -221,10 +221,14 @@ function fSatelites(h, ctx) {
 }
 
 function fLuz(h, ctx) {
-  const e = h.solElev;
-  if (e >= -0.833) return factor('luz', 'Luz', 'ok', e >= 6 ? 'De día' : 'Hora dorada', '');
-  if (e >= -6) return factor('luz', 'Luz', 'precaucion', 'Crepúsculo', 'Poca luz: cuesta ver el dron');
   const permitido = ctx.ajustes.permitirNoche || ctx.mision.nocturna;
+  // A media hora. Si no se puede volar de noche, también al final: la última
+  // hora de la tarde podía llevar dentro hasta 29 min de noche. −6° es el fin
+  // del crepúsculo civil, cuando empieza la noche.
+  const e = permitido || !Number.isFinite(h.solFin) ? h.solElev : Math.min(h.solElev, h.solFin);
+  if (e >= -0.833) return factor('luz', 'Luz', 'ok', e >= 6 ? 'De día' : 'Hora dorada', '');
+  if (e >= -6) return factor('luz', 'Luz', 'precaucion', 'Crepúsculo', h.solElev >= -0.833 ? 'El sol se pone antes de que acabe esta hora: aterriza a tiempo' : 'Poca luz: cuesta ver el dron');
+  if (h.solElev >= -6) return factor('luz', 'Luz', 'no', 'Se hace de noche', 'Antes de que acabe esta hora ya es de noche, y no tienes permitido el vuelo nocturno');
   return factor(
     'luz',
     'Luz',

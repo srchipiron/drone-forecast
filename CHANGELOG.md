@@ -35,6 +35,20 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.61.0 · 22-12-2026
+
+- **La previsión sale antes en un sitio nuevo:** ya no espera a que lleguen
+  el acuerdo entre modelos y los escenarios del viento (hasta ocho
+  descargas, alguna pesada con datos móviles). En cuanto llega la previsión
+  principal ves el veredicto, con el aviso «Comparando con los demás
+  modelos», y se afina sola a los pocos segundos. Si ya tenías una
+  previsión en pantalla, se espera a tenerlo todo para no cambiarte lo
+  completo por algo a medias. Y si la descarga falla, lo sabes al momento.
+- **Más ligera:** la salida y la puesta del sol se calculan con unas 230
+  posiciones del sol al día en vez de 1.440 (y más precisas: al segundo);
+  se nota en la agenda y en los favoritos, que calculan muchas previsiones.
+  Y la app pide todos sus archivos de una vez al abrirla tras actualizarse.
+
 ## 0.60.0 · 21-12-2026
 
 - **La oficina, guardada para siempre:** «Estoy en la oficina» la pone con

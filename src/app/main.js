@@ -28,7 +28,7 @@ import { almacen } from './almacen.js';
 import { ETIQUETA, INTERVALO, comprobarAvisos } from './aviso.js';
 import { crearMapa } from './mapa.js';
 import { ampliarCaja, cajaDentro } from '../motor/mapa.js';
-import { buscarLugar, cargarKp, cargarPrevision, cargarSatelites, cargarFormasEnaire, cargarNubesAltura, cargarNubesRejilla, cargarRejillaVuelo, cargarNovedades, cargarPrevisionVarios, cargarSoloPrevision, consultarEnaire, leerDescarga } from './datos.js';
+import { buscarLugar, cargarKp, cargarPrevisionPorPartes, cargarSatelites, cargarFormasEnaire, cargarNubesAltura, cargarNubesRejilla, cargarRejillaVuelo, cargarNovedades, cargarPrevisionVarios, cargarSoloPrevision, consultarEnaire, leerDescarga } from './datos.js';
 import { IMPRECISA, mensajeUbicacion, pedirUbicacion, textoPrecision } from './ubicacion.js';
 
 const $ = (s) => document.querySelector(s);
@@ -112,6 +112,8 @@ const estado = {
   relieve: null,
   descargado: 0,
   desdeCache: false,
+  // La previsión principal ya está; el acuerdo entre modelos, en camino.
+  afinando: false,
   error: '',
   cargando: false,
   kp: [],
@@ -176,9 +178,22 @@ async function descargar() {
   pintar();
   const { lat, lon } = estado.lugar;
   try {
-    const crudo = await cargarPrevision(lat, lon, { conConsenso: !enMoto() });
+    const conConsenso = !enMoto();
+    const { base, resto } = cargarPrevisionPorPartes(lat, lon, { conConsenso });
+    const meteo = await base;
     if (n !== estado.pedido) return;
-    Object.assign(estado, leerDescarga(crudo), { descargado: Date.now(), desdeCache: false });
+    // Sin nada en pantalla (la primera vez, un sitio nuevo): la previsión
+    // principal ya, y el acuerdo entre modelos y los escenarios cuando
+    // lleguen (pueden tardar varios segundos con datos móviles). Si ya había
+    // una previsión, se espera a tenerlo todo: no se cambia lo completo por
+    // algo a medias.
+    if (!estado.meteo && conConsenso) {
+      Object.assign(estado, leerDescarga({ meteo }), { descargado: Date.now(), desdeCache: false, afinando: true });
+      pintar();
+    }
+    const crudo = { meteo, ...(await resto) };
+    if (n !== estado.pedido) return;
+    Object.assign(estado, leerDescarga(crudo), { descargado: Date.now(), desdeCache: false, afinando: false });
     almacen.guardarCache({ lat, lon, guardado: estado.descargado, ...crudo });
   } catch (e) {
     if (n !== estado.pedido) return;
@@ -193,6 +208,7 @@ async function descargar() {
       }
     }
     estado.error = `No se pudo descargar la previsión (${e.message}).`;
+    estado.afinando = false;
   } finally {
     if (n === estado.pedido) {
       estado.cargando = false;
@@ -207,6 +223,7 @@ function ponerLugar(lugar) {
   almacen.guardarLugar(estado.lugar);
   // La previsión guardada era del lugar anterior: que no lo diga del nuevo.
   estado.desdeCache = false;
+  estado.afinando = false;
   estado.meteo = null;
   estado.dia = null;
   estado.abierta = null;
@@ -1012,6 +1029,7 @@ function pintarAviso(p) {
   const avisos = [];
   if (estado.error) avisos.push(estado.error);
   if (estado.desdeCache) avisos.push(`Enseñando la previsión guardada ${hace(estado.descargado)}.`);
+  if (estado.afinando) avisos.push('Comparando con los demás modelos: el veredicto puede afinarse en unos segundos.');
   if (p && !p.satelitesDisponibles && !enMoto()) avisos.push('Sin órbitas de satélites recientes: el recuento GNSS no está disponible.');
   el.hidden = !avisos.length;
   el.innerHTML = avisos.map((a) => `<p>${esc(a)}</p>`).join('');

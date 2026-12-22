@@ -35,26 +35,37 @@ export function posicionSol(ms, lat, lon) {
 }
 
 // Salida y puesta (sol a -0,833°) y hora dorada dentro de [desde, desde+24h).
-// Se busca por muestreo cada 2 minutos: funciona también sin salida ni puesta.
+// Se muestrea cada 10 minutos (funciona también sin salida ni puesta) y cada
+// cruce se afina por bisección hasta el segundo: unas 230 posiciones del sol
+// por día en vez de las 1.440 de muestrear cada 2 minutos, y más precisión.
+// En 10 minutos el sol no cruza un umbral dos veces salvo rozándolo cerca del
+// polo, donde la hora exacta de ese roce no le importa a nadie.
+const PASO_SOL = 10 * 60000;
 export function eventosSol(desde, lat, lon) {
-  const PASO = 2 * 60000;
-  const cruces = (umbral) => {
-    const subidas = [];
-    const bajadas = [];
-    let prev = posicionSol(desde, lat, lon).elevacion;
-    for (let t = desde + PASO; t <= desde + 86400000; t += PASO) {
-      const ahora = posicionSol(t, lat, lon).elevacion;
-      if ((prev - umbral) * (ahora - umbral) < 0 || (ahora === umbral && prev !== umbral)) {
-        const f = (umbral - prev) / (ahora - prev);
-        const cuando = Math.round(t - PASO + f * PASO);
-        (ahora > prev ? subidas : bajadas).push(cuando);
-      }
-      prev = ahora;
+  const elev = (t) => posicionSol(t, lat, lon).elevacion;
+  const umbrales = [-0.833, 6];
+  const cruces = umbrales.map(() => ({ subidas: [], bajadas: [] }));
+  const afinar = (a, b, ea, umbral) => {
+    // ea - umbral y eb - umbral tienen distinto signo: se estrecha [a, b].
+    while (b - a > 1000) {
+      const m = (a + b) / 2;
+      const em = elev(m);
+      if ((ea - umbral) * (em - umbral) <= 0) b = m;
+      else { a = m; ea = em; }
     }
-    return { subidas, bajadas };
+    return Math.round((a + b) / 2);
   };
-  const horizonte = cruces(-0.833);
-  const dorada = cruces(6);
+  let prev = elev(desde);
+  for (let t = desde + PASO_SOL; t <= desde + 86400000; t += PASO_SOL) {
+    const ahora = elev(t);
+    umbrales.forEach((u, i) => {
+      if ((prev - u) * (ahora - u) < 0 || (ahora === u && prev !== u)) {
+        (ahora > prev ? cruces[i].subidas : cruces[i].bajadas).push(afinar(t - PASO_SOL, t, prev, u));
+      }
+    });
+    prev = ahora;
+  }
+  const [horizonte, dorada] = cruces;
   return {
     salida: horizonte.subidas[0] ?? null,
     puesta: horizonte.bajadas[0] ?? null,

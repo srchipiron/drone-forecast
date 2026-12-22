@@ -13,6 +13,52 @@
   <link rel="icon" href="icons/icono.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icono-192.png">
   <link rel="stylesheet" href="styles.css">
+  <!-- Todos los módulos de una vez: sin esto, el navegador los descubre en
+       tres oleadas (main.js, lo que importa, lo que importan esos). Lo vigila
+       pruebas/estructura.test.mjs. -->
+  <link rel="modulepreload" href="src/app/almacen.js">
+  <link rel="modulepreload" href="src/app/aviso.js">
+  <link rel="modulepreload" href="src/app/datos.js">
+  <link rel="modulepreload" href="src/app/ficheros.js">
+  <link rel="modulepreload" href="src/app/mapa.js">
+  <link rel="modulepreload" href="src/app/rutas.js">
+  <link rel="modulepreload" href="src/app/ubicacion.js">
+  <link rel="modulepreload" href="src/motor/agenda.js">
+  <link rel="modulepreload" href="src/motor/astro.js">
+  <link rel="modulepreload" href="src/motor/aviso.js">
+  <link rel="modulepreload" href="src/motor/cielo.js">
+  <link rel="modulepreload" href="src/motor/codigos.js">
+  <link rel="modulepreload" href="src/motor/compartir.js">
+  <link rel="modulepreload" href="src/motor/conjunto.js">
+  <link rel="modulepreload" href="src/motor/copia.js">
+  <link rel="modulepreload" href="src/motor/diagnostico.js">
+  <link rel="modulepreload" href="src/motor/diario.js">
+  <link rel="modulepreload" href="src/motor/drones.js">
+  <link rel="modulepreload" href="src/motor/enaire.js">
+  <link rel="modulepreload" href="src/motor/factores.js">
+  <link rel="modulepreload" href="src/motor/gestos.js">
+  <link rel="modulepreload" href="src/motor/grafica.js">
+  <link rel="modulepreload" href="src/motor/irradiancia.js">
+  <link rel="modulepreload" href="src/motor/kp.js">
+  <link rel="modulepreload" href="src/motor/mapa.js">
+  <link rel="modulepreload" href="src/motor/meteo.js">
+  <link rel="modulepreload" href="src/motor/misiones.js">
+  <link rel="modulepreload" href="src/motor/moto.js">
+  <link rel="modulepreload" href="src/motor/novedades.js">
+  <link rel="modulepreload" href="src/motor/nubes.js">
+  <link rel="modulepreload" href="src/motor/planificado.js">
+  <link rel="modulepreload" href="src/motor/prevision.js">
+  <link rel="modulepreload" href="src/motor/rejilla.js">
+  <link rel="modulepreload" href="src/motor/relieve.js">
+  <link rel="modulepreload" href="src/motor/ruta.js">
+  <link rel="modulepreload" href="src/motor/satelites.js">
+  <link rel="modulepreload" href="src/motor/trabajos.js">
+  <link rel="modulepreload" href="src/motor/traza.js">
+  <link rel="modulepreload" href="src/motor/unidades.js">
+  <link rel="modulepreload" href="src/motor/ventanas.js">
+  <link rel="modulepreload" href="src/motor/veredicto.js">
+  <link rel="modulepreload" href="src/motor/viento.js">
+  <link rel="modulepreload" href="src/version.js">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://ensemble-api.open-meteo.com https://geocoding-api.open-meteo.com https://services.swpc.noaa.gov https://celestrak.org https://servais.enaire.es; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'">
 </head>
 <body>

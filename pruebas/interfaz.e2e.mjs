@@ -1350,6 +1350,30 @@ try {
   assert.match(await p4.textContent('#ahora'), /31 °C/, 'la previsión es la del lugar nuevo');
   assert.doesNotMatch(await p4.textContent('#ahora'), /18 °C/, 'la del anterior, que llegó tarde, no la pisa');
 
+  // Por partes (0.61.0): sin nada guardado, la previsión principal se pinta
+  // en cuanto llega, sin esperar a los escenarios (que aquí no contestan
+  // hasta que se les deja); luego afina y el aviso se va.
+  {
+    const ctxP = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await ctxP.addInitScript(() => localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Partes', zona: '', lat: 40.3, lon: -3.7 })));
+    const pP = await ctxP.newPage();
+    pP.on('pageerror', (e) => errores.push(e.message));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://servais.enaire.es/**']) await pP.route(r, (x) => x.fulfill({ json: r.includes('enaire') ? { features: [] } : [] }));
+    await pP.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: x.request().url().includes('/elevation') ? { elevation: Array(17).fill(650) } : meteo() }));
+    const colgadas = [];
+    await pP.route('https://ensemble-api.open-meteo.com/**', (x) => colgadas.push(x));
+    await pP.goto(url);
+    await pP.locator('#ahora .grande').filter({ hasText: /volar|precaución|No vueles/ }).waitFor({ timeout: 5000 });
+    await pP.locator('#aviso').filter({ hasText: 'Comparando con los demás modelos' }).waitFor();
+    assert.ok(colgadas.length > 0, 'los escenarios, aún en camino');
+    for (const x of colgadas.splice(0)) await x.abort();
+    await pP.unroute('https://ensemble-api.open-meteo.com/**');
+    await pP.waitForFunction(() => !document.querySelector('#aviso')?.textContent.includes('Comparando'));
+    // Ya completa: se guarda, y al volver no se pinta «a medias».
+    assert.ok(await pP.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith('drone-forecast:cache'))), 'guardada para la próxima');
+    await ctxP.close();
+  }
+
   // Auditoría (17-12-2026): búsqueda lenta que pisaba a la nueva, «Nubes por
   // altura» que tras un fallo se descargaba sin fin, y sin cobertura un
   // reintento por minuto que además cerraba la gráfica abierta.

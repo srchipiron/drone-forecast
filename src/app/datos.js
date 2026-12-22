@@ -22,17 +22,28 @@ async function pedir(url, ms = 15000, signal = null) {
 // conConsenso: el de varios modelos y los escenarios del viento solo los usa
 // el dron (dudas en el viento en altura); en moto son peticiones de más. Si
 // cualquiera de los dos falla, la previsión sigue sin él.
-export async function cargarPrevision(lat, lon, { conConsenso = true } = {}) {
-  const extra = (url) => (conConsenso ? pedir(url, 20000) : Promise.resolve(null));
-  const [base, consenso, conjunto, relieve] = await Promise.allSettled([
-    pedir(urlPrevision(lat, lon)),
-    conConsenso ? cargarConsenso(lat, lon) : Promise.resolve(null),
-    conConsenso ? cargarConjuntos(lat, lon) : Promise.resolve(null),
-    extra(urlRelieve(lat, lon)),
-  ]);
-  if (base.status === 'rejected') throw base.reason;
-  const valor = (r) => (r.status === 'fulfilled' ? r.value : null);
-  return { meteo: base.value, consenso: valor(consenso), conjunto: valor(conjunto), relieve: valor(relieve) };
+//
+// Por partes: `base` es la previsión principal (una petición ligera) y
+// `resto`, todo lo demás (el acuerdo, los conjuntos, el relieve: hasta ocho
+// peticiones, alguna pesada). Así la app pinta en cuanto llega la principal
+// sin esperar a la más lenta del resto. `resto` nunca falla: lo que no llega
+// es null.
+export function cargarPrevisionPorPartes(lat, lon, { conConsenso = true } = {}) {
+  const base = pedir(urlPrevision(lat, lon));
+  const resto = conConsenso
+    ? Promise.allSettled([cargarConsenso(lat, lon), cargarConjuntos(lat, lon), pedir(urlRelieve(lat, lon), 20000)]).then(([consenso, conjunto, relieve]) => {
+        const valor = (r) => (r.status === 'fulfilled' ? r.value : null);
+        return { consenso: valor(consenso), conjunto: valor(conjunto), relieve: valor(relieve) };
+      })
+    : Promise.resolve({ consenso: null, conjunto: null, relieve: null });
+  return { base, resto };
+}
+
+// Todo junto, para quien no necesita ir por partes.
+export async function cargarPrevision(lat, lon, opciones) {
+  const { base, resto } = cargarPrevisionPorPartes(lat, lon, opciones);
+  const [meteo, extras] = await Promise.all([base, resto]);
+  return { meteo, ...extras };
 }
 
 // Solo la previsión, sin el consenso entre modelos: para el resumen de los

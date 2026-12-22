@@ -8,16 +8,20 @@ globalThis.localStorage = {
   setItem: (k, v) => guardado.set(k, String(v)),
 };
 let respuestas = {};
+let colgar = null;
 const pedidas = [];
+// Peticiones que no contestan hasta que la prueba lo diga.
+const colgadas = [];
 globalThis.fetch = async (url) => {
   pedidas.push(String(url));
+  if (colgar && String(url).includes(colgar)) await new Promise((ok) => colgadas.push(ok));
   const clave = Object.keys(respuestas).find((k) => String(url).includes(k));
   if (!clave) throw new Error(`sin respuesta para ${url}`);
   const [estado, cuerpo] = respuestas[clave];
   return { ok: estado === 200, status: estado, json: async () => cuerpo };
 };
 
-const { cargarFormasEnaire, cargarPrevision, cargarSatelites, leerDescarga } = await import('../src/app/datos.js');
+const { cargarFormasEnaire, cargarPrevision, cargarPrevisionPorPartes, cargarSatelites, leerDescarga } = await import('../src/app/datos.js');
 const { respuestaConjunto, respuestaOpenMeteo, respuestaWN3 } = await import('./fixtures/sinteticos.mjs');
 const sat = (epoca, nombre = 'GPS-1') => ({ nombre, constelacion: 'GPS', epoca, n: 2.0056, e: 0.01, i: 55, raan: 1, argp: 2, M: 3 });
 const omm = { OBJECT_NAME: 'GPS NUEVO', EPOCH: new Date().toISOString().replace('Z', ''), MEAN_MOTION: 2.0056, ECCENTRICITY: 0.01, INCLINATION: 55, RA_OF_ASC_NODE: 1, ARG_OF_PERICENTER: 2, MEAN_ANOMALY: 3 };
@@ -133,4 +137,37 @@ test('WeatherNext 3: se prueba cada sitio posible de su API hasta que uno respon
   pedidas.length = 0;
   await cargarPrevision(40, -3);
   assert.equal(pedidas.filter((u) => u.includes('weathernext3')).length, 1, 'a la segunda va directo al sitio bueno');
+});
+
+test('por partes: la previsión principal llega sin esperar a un modelo lento', async () => {
+  respuestas = {
+    'ensemble-api': [200, respuestaConjunto({ miembros: 10 })],
+    'models=ecmwf_ifs025,gfs': [200, { hourly: { time: [1], wind_speed_10m_gfs_seamless: [3] } }],
+    '/v1/elevation': [200, { elevation: Array(17).fill(600) }],
+    '/v1/forecast?': [200, respuestaOpenMeteo()],
+  };
+  colgar = 'ensemble-api';
+  colgadas.length = 0;
+  const { base, resto } = cargarPrevisionPorPartes(40, -3);
+  let listo = false;
+  resto.then(() => (listo = true));
+  const meteo = await base;
+  assert.ok(meteo.hourly, 'la principal, ya');
+  const d = leerDescarga({ meteo });
+  assert.equal(d.consenso.size, 0, 'sin el resto, la previsión se lee igual');
+  assert.equal(d.relieve, null);
+  await new Promise((ok) => setTimeout(ok, 20));
+  assert.equal(listo, false, 'los escenarios siguen en camino');
+  colgar = null;
+  colgadas.forEach((ok) => ok());
+  const extras = await resto;
+  assert.ok(extras.conjunto && extras.consenso && extras.relieve, 'y luego llega todo');
+  // Si la principal falla, se sabe en seguida (el resto no la retiene).
+  respuestas['/v1/forecast?'] = [500, {}];
+  colgar = 'ensemble-api';
+  const otra = cargarPrevisionPorPartes(40, -3);
+  await assert.rejects(otra.base, /HTTP 500/);
+  colgar = null;
+  colgadas.forEach((ok) => ok());
+  await otra.resto;
 });

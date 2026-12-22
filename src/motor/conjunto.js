@@ -16,7 +16,7 @@
 // Los que no dan un dato cada hora se interpolan entre sus horas (como mucho
 // 6 h de hueco). Si uno no responde, se sigue con los demás.
 
-import { rachaEnAltura } from './viento.js';
+import { pendienteViento, rachaEnAltura, vientoTramo } from './viento.js';
 
 export const MODELOS_CONJUNTO = [
   { id: 'icon_seamless', nombre: 'ICON' },
@@ -96,7 +96,8 @@ export function leerConjunto(json) {
     const vientos = [];
     const rachas = [];
     for (const s of series) {
-      const v = interpolar(s.viento, ms);
+      // El tramo [ms, ms+1h): el mayor de sus extremos (vientoTramo).
+      const v = vientoTramo(interpolar(s.viento, ms), interpolar(s.viento, ms + HORA));
       if (v === null) continue;
       vientos.push(v);
       rachas.push(rachaDe(s.racha, ms));
@@ -128,20 +129,19 @@ export function leerConjuntos(jsons) {
 }
 
 /**
- * Los escenarios de una hora llevados a la altura de vuelo como la previsión
- * principal: el mismo cociente entre el viento a esa altura y el de 10 m, y
- * las rachas con el mismo exceso sobre el viento medio (rachaEnAltura). Un
- * modelo que no da rachas toma el exceso de racha de la principal.
+ * Los escenarios de una hora llevados a la altura de vuelo: el viento que da
+ * la previsión a esa altura más lo que el escenario se aparta de ella a 10 m
+ * (pendienteViento), y las rachas con el mismo exceso sobre el viento medio
+ * (rachaEnAltura). Un modelo que no da rachas toma el exceso de la principal.
  * @param {Array<{modelo: string, vientos: number[], rachas: (number|null)[]}>|undefined} grupos
+ * @param {number} [pendiente]  m/s a la altura de vuelo por cada m/s a 10 m
  */
-export function escenariosEnAltura(grupos, viento10, vientoAlt, racha10 = null) {
+export function escenariosEnAltura(grupos, viento10, vientoAlt, racha10 = null, pendiente = pendienteViento(120)) {
   if (!grupos?.length) return null;
-  // Con el viento principal casi en calma el cociente se dispara: hasta 1 m/s
-  // se deja el viento de 10 m tal cual.
-  const escala = Number.isFinite(viento10) && viento10 >= 1 && Number.isFinite(vientoAlt) ? vientoAlt / viento10 : 1;
+  const conBase = Number.isFinite(viento10) && Number.isFinite(vientoAlt);
   const exceso = Number.isFinite(racha10) && Number.isFinite(viento10) ? Math.max(0, racha10 - viento10) : null;
   return grupos.map((g) => {
-    const vientos = g.vientos.map((v) => v * escala);
+    const vientos = g.vientos.map((v) => (conBase ? Math.max(0, vientoAlt + (v - viento10) * pendiente) : v));
     const rachas = g.rachas.map((r, k) => {
       const r10 = r ?? (exceso === null ? null : g.vientos[k] + exceso);
       return r10 === null ? null : rachaEnAltura(r10, g.vientos[k], vientos[k]);
@@ -244,12 +244,15 @@ export function leerWN3(json) {
   if (!h || !Array.isArray(h.time)) return { media, escenarios };
   const m = serieDe(h, 'wind_speed_10m');
   const ps = PERCENTILES.map((p) => serieDe(h, `wind_speed_10m_p${p}`));
+  // El tramo [t, t+1h): el mayor de sus extremos, en la media y en cada
+  // percentil (el máximo de dos percentiles sigue siendo creciente).
+  const tramo = (s, i) => vientoTramo(num(s?.[i]), num(s?.[i + 1]));
   h.time.forEach((t, i) => {
     if (!Number.isFinite(t)) return;
     const ms = t * 1000;
-    const v = num(m?.[i]);
+    const v = tramo(m, i);
     if (v !== null) media.set(ms, v);
-    const e = ps.every(Boolean) ? escenariosDePercentiles(ps.map((s) => num(s[i]))) : null;
+    const e = ps.every(Boolean) ? escenariosDePercentiles(ps.map((s) => tramo(s, i))) : null;
     if (e) escenarios.set(ms, { vientos: e, rachas: e.map(() => null) });
   });
   return { media, escenarios };

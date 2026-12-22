@@ -35,6 +35,87 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.61.0 · 22-12-2026
+
+- **El viento medido en el aeropuerto (METAR):** si hay un aeropuerto a
+  menos de 30 km (y sin más de 300 m de desnivel; si el más cercano está
+  cerrado, el siguiente), la app lee su último METAR y lo compara con lo
+  que daban los modelos allí a esa misma hora. Si el aeropuerto mide más (o menos) viento, la previsión de tu sitio se
+  corrige con esa diferencia: entera ahora, el 37 % a las 3 h y nada a las
+  12 h. En «Condiciones ahora» sale «Medido en Getafe: 30 km/h» con lo que
+  daban los modelos y cuánto corrige; y si mide bastante más de lo previsto,
+  en ámbar: los modelos se están quedando cortos. Los METAR llegan de la
+  NOAA a través de un intermediario propio (la NOAA no deja leerlos
+  directamente desde el navegador), y si falla, de otras tres fuentes. En
+  el Diagnóstico, qué fuente contestó.
+- **El viento, de varios modelos y no de uno:** el viento que decide el
+  semáforo es ahora la media de los modelos (ECMWF, GFS, ICON,
+  Météo-France, UKMO y WeatherNext 3; con cinco o más, sin el más alto ni el
+  más bajo, para que uno que se vaya no arrastre a los demás), llevada a tu
+  altura con el perfil del modelo principal. La media de varios modelos
+  acierta más que cualquiera de ellos solo. En el detalle del viento verás
+  «media de 6 modelos» y, si el principal decía otra cosa, cuánto. Las
+  rachas siguen mirando el peor modelo, y la probabilidad, los escenarios.
+- **Los planes, los trabajos, la agenda y el aviso de «mañana se puede
+  volar» ya miran lo mismo que la pantalla:** usaban un solo modelo y sin el
+  relieve, y podían salir en verde donde la pantalla decía rojo. Ahora usan
+  también la media de los modelos y el relieve. Solo les faltan los
+  escenarios de viento y el METAR, que se miran en la pantalla. Las rutas en
+  moto siguen con el modelo principal.
+- **La última hora de la tarde, según cómo acaba:** si no tienes permitido el
+  vuelo nocturno, la luz se juzga por el final de la hora. Antes, la última
+  podía salir en ámbar con media hora de noche dentro. Las ventanas de tarde
+  pueden acortarse hasta una hora.
+- **Fallos encontrados en una revisión completa del cálculo:**
+  - Una hora que acababa en tormenta o en niebla podía salir en verde o en
+    ámbar. Ahora vale lo peor del principio y del final.
+  - Si no llegan las rachas, la lluvia o la irradiancia, la hora sale en
+    ámbar: antes contaba como buena.
+  - Termografía fotovoltaica: al amanecer y al atardecer daba por buena la
+    irradiancia en paneles al este o al oeste (unos 700 W/m² con el sol en el
+    horizonte).
+  - En trabajos con traza o varios puntos, la «mejor ventana» del informe era
+    la del primer punto. Ahora sale del peor.
+  - De madrugada ya se tiene en cuenta la lluvia y la helada de la noche
+    anterior.
+  - Los planes y trabajos no proponen una hora que está a punto de acabar.
+  - Una copia de seguridad estropeada ya no puede dejar la app sin abrir la
+    lista de planes o el diario.
+  - La agenda con muchos trabajos no se recalcula cada vez que se repinta.
+- **Y de la pantalla y la red:**
+  - Un GPS que contesta tarde ya no cambia el sitio de otro trabajo, de una
+    ruta o del vuelo que estás apuntando.
+  - Si el móvil se queda sin espacio, la app suelta lo que puede volver a
+    descargar para guardar lo tuyo; y si ni así cabe, lo dice y no cierra lo
+    que estabas apuntando. Importar una copia es todo o nada.
+  - Al recuperar la cobertura se pide lo que falló: el sitio nuevo, los
+    planes, los trabajos y las órbitas de los satélites. «Actualizar» sin
+    cobertura ya no borra la previsión de tus planes.
+  - Un sitio que ya tenías guardado sale al momento, mientras llega lo nuevo.
+  - El mapa de elegir sitio va al sitio nuevo y se pone al día si cambias de
+    altura o de dron.
+  - Con la app del dron y la de la moto abiertas a la vez, una ya no borra los
+    favoritos de la otra.
+  - «Nubes por altura» se carga sola al cambiar de sitio si la tenías abierta.
+- **El viento de cada hora, el peor de la hora:** el tramo de 14 a 15 h
+  usaba el viento de las 14:00 en punto; si a las 15:00 ya soplaba fuerte,
+  no se veía. Ahora cuenta el mayor de los dos, como ya se hacía con las
+  rachas. En todos los niveles, en los modelos y en los escenarios.
+- **Menos rojos falsos por viento de noche:** con calma en el suelo y
+  viento arriba, la probabilidad de viento fuerte multiplicaba de más los
+  escenarios (uno de 9 km/h en el suelo salía a 52 a 120 m; ahora, a 32).
+- **La previsión sale antes en un sitio nuevo:** ya no espera a que lleguen
+  el acuerdo entre modelos y los escenarios del viento (hasta ocho
+  descargas, alguna pesada con datos móviles). En cuanto llega la previsión
+  principal ves el veredicto, con el aviso «Comparando con los demás
+  modelos», y se afina sola a los pocos segundos. Si ya tenías una
+  previsión en pantalla, se espera a tenerlo todo para no cambiarte lo
+  completo por algo a medias. Y si la descarga falla, lo sabes al momento.
+- **Más ligera:** la salida y la puesta del sol se calculan con unas 190
+  posiciones del sol al día en vez de 1.440 (y más precisas: al segundo);
+  se nota en la agenda y en los favoritos, que calculan muchas previsiones.
+  Y la app pide todos sus archivos de una vez al abrirla tras actualizarse.
+
 ## 0.60.0 · 21-12-2026
 
 - **La oficina, guardada para siempre:** «Estoy en la oficina» la pone con

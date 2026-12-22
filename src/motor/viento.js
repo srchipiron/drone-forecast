@@ -52,3 +52,46 @@ export function perfilViento(niveles, altitud, relieve = 1) {
   }
   return filas.sort((a, b) => b.altura - a.altura);
 }
+
+// ---------- El viento de consenso ----------
+// La media de varios modelos acierta más que cualquiera de ellos solo: sus
+// errores, en parte independientes, se compensan (es la idea del National
+// Blend of Models del servicio meteorológico de EE. UU. y de los «consensos»
+// que usan los predictores). Sin años de observaciones para pesar a cada uno,
+// todos pesan lo mismo, que es lo que mejor funciona sin entrenar. Con cinco
+// o más se quitan el más alto y el más bajo (media recortada): un modelo
+// que se va no arrastra a los demás.
+export const MIN_MEZCLA = 3;
+export function mezclaViento(valores) {
+  const v = Object.values(valores ?? {})
+    .filter((x) => Number.isFinite(x) && x >= 0)
+    .sort((a, b) => a - b);
+  if (v.length < MIN_MEZCLA) return null;
+  const usados = v.length >= 5 ? v.slice(1, -1) : v;
+  return { valor: usados.reduce((s, x) => s + x, 0) / usados.length, n: v.length, recortada: usados.length < v.length };
+}
+
+// Cuánto cambia el viento a una altura cuando a 10 m cambia 1 m/s: la ley
+// potencial de terreno abierto. No se usa el cociente del modelo (viento de
+// arriba ÷ de abajo): en las noches en calma con viento arriba es de 4 o más,
+// y 2 m/s de diferencia en el suelo se volvían 8 a la altura de vuelo.
+export const pendienteViento = (altura) => (Math.max(2, altura) / 10) ** ALFA;
+
+// Los niveles del modelo principal llevados a otro viento a 10 m (el de
+// consenso, el corregido con el METAR): a cada nivel, su diferencia.
+export function nivelesConMezcla(niveles, v10) {
+  const base = niveles?.[10];
+  if (!Number.isFinite(v10) || !Number.isFinite(base)) return niveles;
+  return Object.fromEntries(NIVELES.map((h) => [h, Number.isFinite(niveles[h]) ? Math.max(0, niveles[h] + (v10 - base) * pendienteViento(h)) : niveles[h]]));
+}
+
+// El viento de un tramo de una hora: los modelos dan el instante en punto, y
+// en una hora el viento puede subir mucho. Se toma el mayor de los dos
+// extremos (a las 14:00 y a las 15:00 para el tramo de 14 a 15), lo mismo
+// que las rachas, que ya son el máximo del tramo.
+export function vientoTramo(a, b) {
+  const fa = Number.isFinite(a);
+  const fb = Number.isFinite(b);
+  if (fa && fb) return Math.max(a, b);
+  return fa ? a : fb ? b : null;
+}

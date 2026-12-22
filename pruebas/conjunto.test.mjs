@@ -21,9 +21,10 @@ test('conjunto: control y escenarios, rachas de la hora siguiente', () => {
   const m = leerConjunto(respuestaConjunto({ miembros: 40, viento: (k, i) => i + k / 100 }));
   const e = m.get(H0 + 5 * 3600000);
   assert.equal(e.vientos.length, 40);
-  assert.ok(e.vientos.includes(0.05), 'el de control (sin sufijo) cuenta');
+  // El viento del tramo de 5 a 6: el mayor de los dos extremos (el de las 6).
+  assert.ok(e.vientos.includes(0.06), 'el de control (sin sufijo) cuenta');
   // La racha del tramo de las 5 sale con la etiqueta de las 6: viento de las 5 + 2.
-  const k = e.vientos.indexOf(7.05);
+  const k = e.vientos.indexOf(7.06);
   assert.equal(e.rachas[k], 9.05);
 });
 
@@ -32,11 +33,15 @@ test('conjunto: basura, huecos y pocos escenarios', () => {
   assert.equal(leerConjunto({ hourly: { time: 'x' } }).size, 0);
   assert.equal(leerConjunto(respuestaConjunto({ miembros: MIN_ESCENARIOS - 1 })).size, 0, 'con menos de 10 no hay probabilidad');
   const j = respuestaConjunto({ miembros: 12 });
-  j.hourly.wind_speed_10m_member01[0] = null;
-  j.hourly.wind_speed_10m_member02[0] = 'x';
-  j.hourly.wind_speed_10m_member03[0] = -4;
+  // Sin dato en los dos extremos del tramo (si falta uno, vale el otro).
+  for (const i of [0, 1]) {
+    j.hourly.wind_speed_10m_member01[i] = null;
+    j.hourly.wind_speed_10m_member02[i] = 'x';
+    j.hourly.wind_speed_10m_member03[i] = -4;
+  }
   assert.equal(leerConjunto(j).get(H0), undefined, 'con 9 válidos esa hora no vale');
-  assert.equal(leerConjunto(j).get(H0 + 3600000).vientos.length, 12);
+  assert.equal(leerConjunto(j).get(H0 + 3600000).vientos.length, 12, 'el final del tramo sí está');
+  assert.equal(leerConjunto(j).get(H0 + 2 * 3600000).vientos.length, 12);
 });
 
 test('conjunto: modelos cada 6 h, interpolados hora a hora; la racha, la del periodo que acaba después', () => {
@@ -44,7 +49,8 @@ test('conjunto: modelos cada 6 h, interpolados hora a hora; la racha, la del per
   // Como un modelo de 6 en 6 h: solo quedan los datos de las horas 0, 6, 12…
   for (const [k, serie] of Object.entries(j.hourly)) if (k !== 'time') j.hourly[k] = serie.map((v, i) => (i % 6 ? null : v));
   const m = leerConjunto(j);
-  assert.equal(m.get(H0 + 3 * 3600000).vientos[0], 3, 'a medio camino entre 0 y 6');
+  // A medio camino entre 0 y 6 (3 a las 3, 4 a las 4): el tramo, el mayor.
+  assert.equal(m.get(H0 + 3 * 3600000).vientos[0], 4, 'interpolado entre 0 y 6');
   // Racha del tramo de las 3: la del dato de las 6 (máximo de 0 a 6): viento de la hora 5 + 2.
   assert.equal(m.get(H0 + 3 * 3600000).rachas[0], 7);
   // Un hueco de más de 6 h no se rellena.
@@ -63,15 +69,18 @@ test('conjunto: tres modelos juntos; si uno no llega, los otros; lo guardado por
   assert.equal(leerConjuntos(null).size, 0);
 });
 
-test('conjunto: a la altura de vuelo con el perfil de la principal', () => {
-  const [alt] = escenariosEnAltura([{ modelo: 'icon_seamless', vientos: [4, 8], rachas: [6, null] }], 4, 6);
+test('conjunto: a la altura de vuelo, lo que cada escenario se aparta de la principal', () => {
+  const [alt] = escenariosEnAltura([{ modelo: 'icon_seamless', vientos: [4, 8], rachas: [6, null] }], 4, 6, null, 1.5);
   assert.deepEqual(alt.vientos, [6, 12]);
   assert.deepEqual(alt.rachas, [8, null], 'mismo exceso de racha que a 10 m');
   // Un modelo sin rachas toma el exceso de racha de la principal (7 − 4 = 3).
-  const [sin] = escenariosEnAltura([{ modelo: 'x', vientos: [4, 8], rachas: [null, null] }], 4, 6, 7);
+  const [sin] = escenariosEnAltura([{ modelo: 'x', vientos: [4, 8], rachas: [null, null] }], 4, 6, 7, 1.5);
   assert.deepEqual(sin.rachas, [9, 15]);
-  // En calma el cociente no se dispara.
-  assert.deepEqual(escenariosEnAltura([{ modelo: 'x', vientos: [5], rachas: [7] }], 0.2, 0.5)[0].vientos, [5]);
+  // Noche en calma con viento arriba (1,2 abajo, 7 a 120 m): un escenario con
+  // 1,3 m/s más abajo no puede volverse el doble arriba (daba 14,6).
+  const [noche] = escenariosEnAltura([{ modelo: 'x', vientos: [2.5], rachas: [null] }], 1.2, 7);
+  assert.ok(noche.vientos[0] > 8 && noche.vientos[0] < 9.5, `${noche.vientos[0]}`);
+  assert.deepEqual(escenariosEnAltura([{ modelo: 'x', vientos: [5], rachas: [7] }], null, null)[0].vientos, [5], 'sin principal, tal cual');
   assert.equal(escenariosEnAltura(undefined, 4, 6), null);
 });
 

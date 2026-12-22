@@ -50,7 +50,8 @@ function termografiaFV(h, ctx) {
     factor(
       'irradiancia',
       'Irradiancia',
-      escalonMin(irr, 600, 500),
+      // Sin dato no se sabe si la inspección vale: ámbar, nunca verde.
+      Number.isFinite(irr) ? escalonMin(irr, 600, 500) : 'precaucion',
       Number.isFinite(irr) ? `${Math.round(irr)} W/m²` : '—',
       `Hace falta ≥ 600 W/m² para ver defectos en los módulos. Medida ${donde}`,
     ),

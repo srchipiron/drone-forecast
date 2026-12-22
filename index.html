@@ -13,7 +13,54 @@
   <link rel="icon" href="icons/icono.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/icono-192.png">
   <link rel="stylesheet" href="styles.css">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://ensemble-api.open-meteo.com https://geocoding-api.open-meteo.com https://services.swpc.noaa.gov https://celestrak.org https://servais.enaire.es; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'">
+  <!-- Todos los módulos de una vez: sin esto, el navegador los descubre en
+       tres oleadas (main.js, lo que importa, lo que importan esos). Lo vigila
+       pruebas/estructura.test.mjs. -->
+  <link rel="modulepreload" href="src/app/almacen.js">
+  <link rel="modulepreload" href="src/app/aviso.js">
+  <link rel="modulepreload" href="src/app/datos.js">
+  <link rel="modulepreload" href="src/app/ficheros.js">
+  <link rel="modulepreload" href="src/app/mapa.js">
+  <link rel="modulepreload" href="src/app/rutas.js">
+  <link rel="modulepreload" href="src/app/ubicacion.js">
+  <link rel="modulepreload" href="src/motor/agenda.js">
+  <link rel="modulepreload" href="src/motor/astro.js">
+  <link rel="modulepreload" href="src/motor/aviso.js">
+  <link rel="modulepreload" href="src/motor/cielo.js">
+  <link rel="modulepreload" href="src/motor/codigos.js">
+  <link rel="modulepreload" href="src/motor/compartir.js">
+  <link rel="modulepreload" href="src/motor/conjunto.js">
+  <link rel="modulepreload" href="src/motor/copia.js">
+  <link rel="modulepreload" href="src/motor/diagnostico.js">
+  <link rel="modulepreload" href="src/motor/diario.js">
+  <link rel="modulepreload" href="src/motor/drones.js">
+  <link rel="modulepreload" href="src/motor/enaire.js">
+  <link rel="modulepreload" href="src/motor/factores.js">
+  <link rel="modulepreload" href="src/motor/gestos.js">
+  <link rel="modulepreload" href="src/motor/grafica.js">
+  <link rel="modulepreload" href="src/motor/irradiancia.js">
+  <link rel="modulepreload" href="src/motor/kp.js">
+  <link rel="modulepreload" href="src/motor/mapa.js">
+  <link rel="modulepreload" href="src/motor/meteo.js">
+  <link rel="modulepreload" href="src/motor/metar.js">
+  <link rel="modulepreload" href="src/motor/misiones.js">
+  <link rel="modulepreload" href="src/motor/moto.js">
+  <link rel="modulepreload" href="src/motor/novedades.js">
+  <link rel="modulepreload" href="src/motor/nubes.js">
+  <link rel="modulepreload" href="src/motor/planificado.js">
+  <link rel="modulepreload" href="src/motor/prevision.js">
+  <link rel="modulepreload" href="src/motor/rejilla.js">
+  <link rel="modulepreload" href="src/motor/relieve.js">
+  <link rel="modulepreload" href="src/motor/ruta.js">
+  <link rel="modulepreload" href="src/motor/satelites.js">
+  <link rel="modulepreload" href="src/motor/trabajos.js">
+  <link rel="modulepreload" href="src/motor/traza.js">
+  <link rel="modulepreload" href="src/motor/unidades.js">
+  <link rel="modulepreload" href="src/motor/ventanas.js">
+  <link rel="modulepreload" href="src/motor/veredicto.js">
+  <link rel="modulepreload" href="src/motor/viento.js">
+  <link rel="modulepreload" href="src/version.js">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.open-meteo.com https://ensemble-api.open-meteo.com https://geocoding-api.open-meteo.com https://services.swpc.noaa.gov https://celestrak.org https://servais.enaire.es https://mesonet.agron.iastate.edu https://api.met.no https://aviationweather.gov https://xaqslurfikonzbesmyru.supabase.co; img-src 'self' data: https://tile.openstreetmap.org; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'">
 </head>
 <body>
   <header class="cabecera">
@@ -331,6 +378,7 @@
       <label class="nota-vuelo">Nota (opcional)
         <textarea id="txt-vuelo" rows="3" maxlength="500" placeholder="Rachas en la cresta, el dron derivaba…"></textarea>
       </label>
+      <p id="vuelo-error" class="nota" role="alert"></p>
       <div class="acciones"><button type="submit">Guardar en el diario</button></div>
     </form>
   </dialog>
@@ -452,12 +500,13 @@
         <li><strong>Open-Meteo</strong> (previsión y búsqueda de lugares): las coordenadas del punto que consultas, o el texto que buscas.</li>
         <li><strong>ENAIRE</strong> (zonas geográficas UAS): las coordenadas del punto o la zona del mapa que miras.</li>
         <li><strong>OpenStreetMap</strong> (teselas del mapa): qué trozo del mapa se está viendo.</li>
+        <li><strong>METAR</strong> (el viento medido en los aeropuertos): solo el indicativo de los aeropuertos que tienes a menos de 30 km, nunca tus coordenadas. Se piden a un intermediario propio alojado en <strong>Supabase</strong>, que los trae de la NOAA; no guarda nada por su cuenta, pero Supabase, como cualquier servidor, registra las peticiones que recibe; si falla, a <strong>Iowa Environmental Mesonet</strong>, <strong>MET Norway</strong> y <strong>Aviation Weather Center</strong>.</li>
         <li><strong>NOAA SWPC</strong> (índice Kp) y <strong>CelesTrak</strong> (órbitas de satélites): nada tuyo, datos generales.</li>
       </ul>
       <p>Como en cualquier web, esos servicios ven la dirección IP desde la que se pregunta. Tu ubicación (botón del punto de mira) solo se usa en el móvil para poner el lugar; no se guarda en ningún servidor.</p>
       <h3>Aviso legal</h3>
       <p>La previsión es orientativa y puede fallar: la decisión de volar y la responsabilidad del vuelo son siempre del piloto. Las zonas UAS se enseñan tal como las publica ENAIRE y no sustituyen a la consulta oficial en <a href="https://drones.enaire.es/" target="_blank" rel="noopener noreferrer">ENAIRE Drones</a>, ni a los NOTAM, ni a los permisos y coordinaciones que pida cada zona. Cumple siempre la normativa de UAS (UE 2019/947 y la normativa española).</p>
-      <p class="nota">Datos: Open-Meteo (CC BY 4.0), © colaboradores de OpenStreetMap (ODbL), ENAIRE, NOAA SWPC y CelesTrak.</p>
+      <p class="nota">Datos: Open-Meteo (CC BY 4.0), © colaboradores de OpenStreetMap (ODbL), ENAIRE, NOAA (SWPC y Aviation Weather Center), Iowa Environmental Mesonet, MET Norway y CelesTrak.</p>
     </div>
   </dialog>
 

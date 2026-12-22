@@ -67,7 +67,8 @@ test('agenda: los dos de Almería el mismo día y Murcia en otro, que se come el
   // Si solo se puede volar a primera hora: saliendo a las 8 no se llega;
   // saliendo a las 5, sí. Y si hay que esperar al buen tiempo, se sale más
   // tarde, pero la jornada cuenta desde la hora de la oficina.
-  const temprano = (salidaOficina) => agenda([[trabajo('murcia', { horaInicio: 8 }), (k) => (k % 24 < 11 ? 2 : 20)]], { salidaOficina });
+  // (Viento flojo hasta las 11:00 en punto: el tramo de 10 a 11, también.)
+  const temprano = (salidaOficina) => agenda([[trabajo('murcia', { horaInicio: 8 }), (k) => (k % 24 <= 11 ? 2 : 20)]], { salidaOficina });
   assert.equal(temprano(8).dias.length, 0);
   assert.equal(temprano(8).sinSitio[0].porQue, 'lejos');
   assert.equal(temprano(5).dias[0].salida, 5);

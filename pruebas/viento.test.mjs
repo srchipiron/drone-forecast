@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { perfilViento, rachaEnAltura, vientoEnAltura } from '../src/motor/viento.js';
+import { mezclaViento, nivelesConMezcla, perfilViento, rachaEnAltura, vientoEnAltura, vientoTramo } from '../src/motor/viento.js';
+import { leerPrevision } from '../src/motor/meteo.js';
+import { respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
 
 const niv = { 10: 4, 80: 6, 120: 7, 180: 8 };
 
@@ -55,4 +57,39 @@ test('perfil: por debajo de 10 m va al final y estimado; sin niveles no inventa'
   assert.equal(f.at(-1).estimado, true);
   assert.deepEqual(perfilViento({}, 120), []);
   assert.deepEqual(perfilViento({ 10: 4 }, 10).map((x) => [x.altura, x.vuelo]), [[10, true]]);
+});
+
+test('consenso: media de los modelos; con cinco o más, sin el más alto ni el más bajo', () => {
+  assert.deepEqual(mezclaViento({ a: 4, b: 5, c: 6 }), { valor: 5, n: 3, recortada: false });
+  // Un modelo que se va (20) no arrastra a los demás; tampoco el más flojo.
+  assert.deepEqual(mezclaViento({ a: 2, b: 5, c: 6, d: 7, e: 20 }), { valor: 6, n: 5, recortada: true });
+  assert.equal(mezclaViento({ a: 4, b: 5 }), null, 'con dos no hay mezcla');
+  assert.equal(mezclaViento({ a: 4, b: null, c: -1, d: NaN, e: 6 }), null, 'lo que no es un viento no cuenta');
+  assert.equal(mezclaViento(undefined), null);
+});
+
+test('consenso: cada nivel del principal, movido por la diferencia a 10 m', () => {
+  const n = nivelesConMezcla({ 10: 4, 80: 6, 120: 7, 180: null }, 6);
+  assert.equal(n[10], 6);
+  assert.ok(Math.abs(n[120] - (7 + 2 * 12 ** 0.14)) < 1e-9, 'la diferencia (2) crece con la altura como en terreno abierto');
+  assert.equal(n[180], null, 'lo que no había sigue sin estar');
+  // Noche con calma abajo y viento arriba: 2 m/s más en el suelo no pueden
+  // ser 8 más a la altura de vuelo (con el cociente 8/2 salían 16).
+  const noche = nivelesConMezcla({ 10: 2, 80: 7, 120: 8, 180: 9 }, 4);
+  assert.ok(noche[120] > 10 && noche[120] < 11, `${noche[120]}`);
+  // Si la mezcla es más floja, nunca por debajo de cero.
+  assert.ok(Object.values(nivelesConMezcla({ 10: 5, 80: 5, 120: 5, 180: 5 }, 0)).every((v) => v >= 0));
+  assert.equal(nivelesConMezcla(niv, null), niv, 'sin mezcla, el principal tal cual');
+});
+
+test('tramo: el viento de 14 a 15 es el mayor del de las 14 y el de las 15', () => {
+  assert.equal(vientoTramo(4, 9), 9);
+  assert.equal(vientoTramo(9, 4), 9);
+  assert.equal(vientoTramo(null, 4), 4, 'si falta un extremo, el otro');
+  assert.equal(vientoTramo(null, undefined), null);
+  // Leído de Open-Meteo: el viento que sube a las 15 ya se ve en el tramo de las 14.
+  const m = leerPrevision(respuestaOpenMeteo({ viento: (k) => (k >= 15 ? 12 : 4) }));
+  assert.equal(m.horas[14].niveles[10], 12);
+  assert.equal(m.horas[13].niveles[10], 4);
+  assert.ok(Math.abs(m.horas[14].niveles[120] - 12 * 1.4) < 1e-9, 'en todos los niveles');
 });

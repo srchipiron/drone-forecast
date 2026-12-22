@@ -18,13 +18,30 @@ function leer(clave, porDefecto) {
   }
 }
 
+// Lo que se puede volver a descargar: si no cabe algo tuyo, se tira esto antes.
+const PRESCINDIBLE = ['cache', 'orbitas'];
+
 function escribir(clave, valor) {
-  try {
-    localStorage.setItem(P + clave, JSON.stringify(valor));
-    return true;
-  } catch {
-    return false;
+  const texto = JSON.stringify(valor);
+  const probar = () => {
+    try {
+      localStorage.setItem(P + clave, texto);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (probar()) return true;
+  if (PRESCINDIBLE.includes(clave)) return false;
+  for (const c of PRESCINDIBLE) {
+    try {
+      localStorage.removeItem(P + c);
+    } catch {
+      return false;
+    }
+    if (probar()) return true;
   }
+  return false;
 }
 
 // Cuatro lugares: casa y los tres sitios de siempre. Cada previsión de 7 días
@@ -90,20 +107,27 @@ export const almacen = {
     pantalla: leer('pantalla', 'auto'),
     aviso: leer('aviso', false) === true,
   }),
-  /** Sustituye lo guardado por lo de una copia (ya validada). */
-  restaurar: (d) =>
-    [
-      escribir('ajustes', d.ajustes),
-      d.lugar ? escribir('lugar', d.lugar) : true,
-      escribir('favoritos', d.favoritos),
-      escribir('diario', d.diario),
-      escribir('planes', d.planes),
-      escribir('trabajos', d.trabajos),
-      d.agenda ? escribir('agenda', d.agenda) : true,
-      escribir('rutas', d.rutas ?? []),
-      escribir('pantalla', d.pantalla),
-      escribir('aviso', d.aviso),
-    ].every(Boolean),
+  /**
+   * Sustituye lo guardado por lo de una copia (ya validada): todo o nada. Si
+   * algo no cabe, se deja lo que había (antes se quedaba a medias: sin los
+   * favoritos viejos y sin el diario nuevo).
+   */
+  restaurar(d) {
+    const nuevo = { ajustes: d.ajustes, favoritos: d.favoritos, diario: d.diario, planes: d.planes, trabajos: d.trabajos, rutas: d.rutas ?? [], pantalla: d.pantalla, aviso: d.aviso };
+    if (d.lugar) nuevo.lugar = d.lugar;
+    if (d.agenda) nuevo.agenda = d.agenda;
+    const claves = Object.keys(nuevo);
+    const antes = claves.map((k) => [k, leer(k, null)]);
+    if (claves.every((k) => escribir(k, nuevo[k]))) return true;
+    // Primero se quita todo: lo de antes cabía, pero no junto a lo nuevo.
+    try {
+      for (const k of claves) localStorage.removeItem(P + k);
+    } catch {
+      /* sin almacenamiento no hay nada que deshacer */
+    }
+    for (const [k, v] of antes) if (v !== null) escribir(k, v);
+    return false;
+  },
   // El instalador no ve localStorage: lo que necesita el aviso de ventana
   // (ajustes, favoritos, último día avisado) va también en Cache Storage.
   configAviso: async () => {

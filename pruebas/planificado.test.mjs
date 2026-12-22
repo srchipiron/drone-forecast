@@ -34,8 +34,10 @@ test('plan: el estado es el de la PEOR de sus horas, con los motivos de esa', ()
   assert.equal(v.cubiertas, 2);
   assert.ok(v.motivos.some((m) => /viento/i.test(m)), v.motivos.join());
   assert.deepEqual(valorarPlan(plan(), prev({ viento: 3 })), { estado: 'ok', cubiertas: 2, motivos: [] });
-  // De 10 a 11 no toca la hora mala.
-  assert.equal(valorarPlan(plan({ horas: 1 }), prev({ viento: (k) => (k === 35 ? 20 : 3) })).estado, 'ok');
+  // El viento de las 11:00 en punto cuenta en los tramos de 10 a 11 y de 11
+  // a 12 (cada tramo, el mayor de sus extremos): de 12 a 13 ya no lo toca.
+  assert.equal(valorarPlan(plan({ horas: 1 }), prev({ viento: (k) => (k === 35 ? 20 : 3) })).estado, 'no');
+  assert.equal(valorarPlan(plan({ ms: MANANA_10 + 2 * H, horas: 1 }), prev({ viento: (k) => (k === 35 ? 20 : 3) })).estado, 'ok');
 });
 
 test('plan: si la previsión no llega a todas sus horas no se juzga', () => {
@@ -106,7 +108,8 @@ test('calendario: ninguna línea pasa de 75 octetos, ni con acentos, y al desdob
 test('huecos: el primer tramo verde de cada día con las horas pedidas seguidas', async () => {
   const { huecosPlan } = await import('../src/motor/planificado.js');
   // Verde (3 m/s) solo de 10 a 13 h de mañana (horas 34-36) y de 9 a 10 del día 23 (horas 57); el resto, 20 m/s.
-  const p = prev({ viento: (k) => ((k >= 34 && k < 37) || k === 57 ? 3 : 20), racha: (k) => ((k >= 34 && k < 37) || k === 57 ? 4 : 25) });
+  // El viento, en los instantes que cierran esos tramos (el de cada tramo es el mayor de sus extremos).
+  const p = prev({ viento: (k) => ((k >= 34 && k <= 37) || k === 57 || k === 58 ? 3 : 20), racha: (k) => ((k >= 34 && k < 37) || k === 57 ? 4 : 25) });
   assert.deepEqual(huecosPlan(p, 2, AHORA), [{ ms: MANANA_10, clave: '2026-06-22', estado: 'ok' }], 'el día 23 solo tiene 1 h verde');
   assert.deepEqual(huecosPlan(p, 1, AHORA).map((x) => x.clave), ['2026-06-22', '2026-06-23']);
   assert.equal(huecosPlan(p, 3, AHORA)[0].ms, MANANA_10);
@@ -133,7 +136,7 @@ test('huecos: sin verde en toda la previsión, los de ámbar, y lo dice', async 
   assert.ok(h.length >= 1);
   assert.ok(h.every((x) => x.estado === 'precaucion'));
   // Con un solo hueco verde, no se mezclan los ámbar.
-  const uno = prev({ viento: (k) => (k === 40 || k === 41 ? 3 : 7), racha: (k) => (k === 40 || k === 41 ? 4 : 7) });
+  const uno = prev({ viento: (k) => (k >= 40 && k <= 42 ? 3 : 7), racha: (k) => (k === 40 || k === 41 ? 4 : 7) });
   assert.deepEqual(huecosPlan(uno, 2, AHORA).map((x) => x.estado), ['ok']);
 });
 

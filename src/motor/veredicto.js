@@ -7,6 +7,7 @@ import { fmtViento, puntoCardinal } from './unidades.js';
 import { ENGELANTE, HUMEDAD_VISIBLE, NIEBLA, NIEVE, TORMENTA } from './codigos.js';
 import { evaluarHoraMoto } from './moto.js';
 import { NOMBRE_CONJUNTO, probabilidadViento } from './conjunto.js';
+import { SE_QUEDA_CORTO } from './metar.js';
 
 // Los dos umbrales del viento: hasta «comodo» es verde, hasta «limite»
 // ámbar. Los usa el factor y el perfil de viento, para que digan lo mismo.
@@ -30,8 +31,17 @@ function fViento(h, ctx) {
     `${fmtViento(h.vientoAlt, ajustes.unidades)}${dir ? ` ${dir}` : ''}`,
     `Cómodo hasta ${fmtViento(comodo, ajustes.unidades)} · límite del dron ${fmtViento(limite, ajustes.unidades)}${h.estimado ? ' · estimado' : ''}${
       h.relieve > 1.01 ? ` · +${Math.round((h.relieve - 1) * 100)} % por el relieve (estás en alto)` : ''
-    }`,
+    }${textoMezcla(h.mezcla, ajustes.unidades)}`,
   );
+}
+
+// De dónde sale el viento: la media de los modelos, y lo que decía el
+// principal si se aparta (medio metro por segundo o más).
+function textoMezcla(m, u) {
+  if (!m) return '';
+  const como = m.recortada ? `media de ${m.n} modelos sin el más alto ni el más bajo` : `media de ${m.n} modelos`;
+  const aparte = Number.isFinite(m.principal10) && Math.abs(m.principal10 - m.valor) >= 0.5 ? `; el principal solo daba ${fmtViento(m.principal10, u)}` : '';
+  return ` · a 10 m, ${fmtViento(m.valor, u)} (${como}${aparte})`;
 }
 
 // El rojo sale de la previsión principal (la que mejor acierta en el sitio):
@@ -46,6 +56,8 @@ function fRachas(h, ctx) {
     estado = 'precaucion';
     detalle = `${NOMBRES_MODELO[m.modelo] ?? m.modelo} ve rachas de ${fmtViento(m.valor, ajustes.unidades)}, por encima del límite de tu dron`;
   }
+  // Como el viento: sin dato, ámbar, nunca verde.
+  if (estado === 'sin-dato') return factor('rachas', 'Rachas', 'precaucion', '—', 'Sin dato de rachas: mira tú el viento antes de despegar');
   return factor('rachas', 'Rachas', estado, fmtViento(h.rachaAlt, ajustes.unidades), detalle);
 }
 
@@ -95,7 +107,7 @@ function fLluvia(h, ctx) {
   const ip = Boolean(ctx.dron.ip);
   const prob = Number.isFinite(h.probLluvia) ? h.probLluvia : null;
   const mm = Number.isFinite(h.lluvia) ? h.lluvia : null;
-  if (prob === null && mm === null) return factor('lluvia', 'Lluvia', 'sin-dato', '—');
+  if (prob === null && mm === null) return factor('lluvia', 'Lluvia', 'precaucion', '—', 'Sin dato de lluvia: mira el cielo antes de despegar');
   let estado = 'ok';
   if ((mm ?? 0) > 0.3 || (prob ?? 0) >= 70 || NIEVE.has(h.codigo)) estado = ip ? 'precaucion' : 'no';
   else if ((mm ?? 0) > 0 || (prob ?? 0) >= 30) estado = 'precaucion';
@@ -209,10 +221,14 @@ function fSatelites(h, ctx) {
 }
 
 function fLuz(h, ctx) {
-  const e = h.solElev;
-  if (e >= -0.833) return factor('luz', 'Luz', 'ok', e >= 6 ? 'De día' : 'Hora dorada', '');
-  if (e >= -6) return factor('luz', 'Luz', 'precaucion', 'Crepúsculo', 'Poca luz: cuesta ver el dron');
   const permitido = ctx.ajustes.permitirNoche || ctx.mision.nocturna;
+  // A media hora. Si no se puede volar de noche, también al final: la última
+  // hora de la tarde podía llevar dentro hasta 29 min de noche. −6° es el fin
+  // del crepúsculo civil, cuando empieza la noche.
+  const e = permitido || !Number.isFinite(h.solFin) ? h.solElev : Math.min(h.solElev, h.solFin);
+  if (e >= -0.833) return factor('luz', 'Luz', 'ok', e >= 6 ? 'De día' : 'Hora dorada', '');
+  if (e >= -6) return factor('luz', 'Luz', 'precaucion', 'Crepúsculo', h.solElev >= -0.833 ? 'El sol se pone antes de que acabe esta hora: aterriza a tiempo' : 'Poca luz: cuesta ver el dron');
+  if (h.solElev >= -6) return factor('luz', 'Luz', 'no', 'Se hace de noche', 'Antes de que acabe esta hora ya es de noche, y no tienes permitido el vuelo nocturno');
   return factor(
     'luz',
     'Luz',
@@ -277,6 +293,27 @@ function fEscenarios(h, ctx) {
   );
 }
 
+// Lo que mide el aeropuerto cercano (METAR) y cuánto corrige esta hora. Si
+// mide bastante más de lo que daban los modelos (SE_QUEDA_CORTO), ámbar en
+// las horas cercanas: los modelos se están quedando cortos y la corrección
+// puede no bastar.
+function fObservado(h, ctx) {
+  const o = h.observado;
+  if (!o) return null;
+  const u = ctx.ajustes.unidades;
+  const corto = o.diferencia >= SE_QUEDA_CORTO && o.peso >= 0.5;
+  const signo = o.ajuste >= 0 ? '+' : '−';
+  return factor(
+    'observado',
+    `Medido en ${o.estacion.nombre}`,
+    corto ? 'precaucion' : 'ok',
+    `${fmtViento(o.viento, u)}${Number.isFinite(o.racha) ? ` (rachas ${fmtViento(o.racha, u)})` : ''}`,
+    `${o.estacion.icao}, a ${Math.round(o.estacion.km)} km, hace ${o.edadMin} min: los modelos daban allí ${fmtViento(o.modelo10, u)}. ${
+      corto ? 'Sopla bastante más de lo previsto: fíate menos de la previsión de las próximas horas. ' : ''
+    }Esta hora va corregida ${signo}${fmtViento(Math.abs(o.ajuste), u)} a 10 m (${Math.round(o.peso * 100)} % de la diferencia)`,
+  );
+}
+
 export function evaluarHora(h, ctx) {
   // Con la app en modo moto, el semáforo es otro (moto.js).
   if (ctx.ajustes.uso === 'moto') return evaluarHoraMoto(h, ctx);
@@ -295,6 +332,7 @@ export function evaluarHora(h, ctx) {
     fSatelites(h, ctx),
     fConsenso(h, ctx),
     fEscenarios(h, ctx),
+    fObservado(h, ctx),
     ...(ctx.mision.extra ? ctx.mision.extra(h, ctx) : []),
   ].filter(Boolean);
   return { factores, estado: peor(factores) };

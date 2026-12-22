@@ -39,7 +39,7 @@ export async function comprobarAvisos(registro, { forzar = false, ahora = Date.n
     Promise.all(
       favoritos.map(async (lugar) => {
         try {
-          return { lugar, meteo: await cargarSoloPrevision(lugar.lat, lugar.lon) };
+          return { lugar, meteo: await cargarSoloPrevision(lugar.lat, lugar.lon, { conConsenso: cfg.ajustes?.uso !== 'moto' }) };
         } catch {
           return null; // un favorito sin previsión no tapa a los demás
         }
@@ -81,7 +81,7 @@ export async function revisarPlanes(registro, cfg, contexto, ahora = Date.now())
     // Con el dron y la altura del plan (los de cuando se planificó), no los
     // de ahora; en una traza, cada hora la del peor punto.
     const puntos = puntosPlan(plan);
-    const p = combinarPrevisiones(lista.map((meteo, i) => construirPrevision({ meteo, kp, satelites: gnss.satelites, lugar: { ...plan.lugar, ...puntos[i] }, ajustes: plan.ajustes ?? cfg.ajustes ?? {}, ahora })));
+    const p = combinarPrevisiones(lista.map((meteo, i) => construirPrevision({ meteo, kp, satelites: gnss.satelites, lugar: { ...plan.lugar, ...puntos[i] }, ajustes: plan.ajustes ?? cfg.ajustes ?? {}, ahora })), ahora);
     const val = valorarPlan(plan, p);
     if (val.estado === 'sin-prevision') continue;
     const antes = vistos[plan.id] ?? plan.estado;

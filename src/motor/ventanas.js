@@ -2,6 +2,12 @@
 // Si no hay ninguna, el más largo en ámbar (se avisa de que es con precaución).
 // A igual duración gana la que empieza antes.
 
+// La hora en curso cuenta mientras le queden al menos 20 min: lo que tarda
+// montar, calibrar y despegar (o equiparse y arrancar la moto). A las 12:55,
+// «ventana 12:00-13:00» es una ventana que ya no se puede usar.
+const QUEDA_MINIMO = 20 * 60000;
+export const aunSirve = (ahora) => (h) => h.ms + 3600000 - QUEDA_MINIMO > ahora;
+
 function tramos(horas, aceptable) {
   const salida = [];
   let actual = null;

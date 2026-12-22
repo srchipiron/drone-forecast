@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const leer = (f) => readFileSync(f, 'utf8');
 const pkg = JSON.parse(leer('package.json'));
@@ -51,7 +51,9 @@ test('la política de contenido solo deja hablar con las APIs que se usan', () =
   assert.match(csp, /script-src 'self'/);
   assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|\*/);
   const conecta = csp.match(/connect-src ([^;]+)/)[1].split(/\s+/);
-  assert.deepEqual(conecta.sort(), ["'self'", 'https://api.open-meteo.com', 'https://ensemble-api.open-meteo.com', 'https://geocoding-api.open-meteo.com', 'https://services.swpc.noaa.gov', 'https://celestrak.org', 'https://servais.enaire.es'].sort());
+  assert.deepEqual(conecta.sort(), ["'self'", 'https://api.open-meteo.com', 'https://ensemble-api.open-meteo.com', 'https://geocoding-api.open-meteo.com', 'https://services.swpc.noaa.gov', 'https://celestrak.org', 'https://servais.enaire.es',
+    // El METAR (metar.js): nuestro intermediario y las tres fuentes directas.
+    'https://xaqslurfikonzbesmyru.supabase.co', 'https://mesonet.agron.iastate.edu', 'https://api.met.no', 'https://aviationweather.gov'].sort());
   // Imágenes: las propias y las teselas del mapa de OpenStreetMap, nada más.
   assert.deepEqual(csp.match(/img-src ([^;]+)/)[1].split(/\s+/).sort(), ["'self'", 'data:', 'https://tile.openstreetmap.org'].sort());
 });
@@ -92,4 +94,22 @@ test('se publica todo lo que la página y los instaladores piden', () => {
   for (const m of leer('sw.js').matchAll(/^\s+'([^']+)',$/gm)) if (m[1] !== './') pedidos.add(raiz(m[1]));
   assert.ok(pedidos.has('sw-modulo.js') && pedidos.has('sw.js'), `la prueba no ve los instaladores: ${[...pedidos]}`);
   for (const f of pedidos) assert.ok(publicado.includes(f), `${f} no se copia a _site en el despliegue`);
+});
+
+test('index.html precarga (modulepreload) justo los módulos que importa la app', () => {
+  // El grafo de import estáticos desde main.js.
+  const vistos = new Set();
+  const pila = ['src/app/main.js'];
+  while (pila.length) {
+    const f = pila.pop();
+    if (vistos.has(f)) continue;
+    vistos.add(f);
+    for (const m of leer(f).matchAll(/^\s*(?:import|export)\s[^;]*?from\s+'(\.[^']+)'/gms)) pila.push(join(dirname(f), m[1]));
+  }
+  vistos.delete('src/app/main.js');
+  const html = leer('index.html');
+  const precarga = [...html.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map((m) => m[1]);
+  assert.equal(new Set(precarga).size, precarga.length, 'sin repetidos');
+  assert.deepEqual([...precarga].sort(), [...vistos].sort());
+  assert.ok(html.indexOf('modulepreload') < html.indexOf('<script type="module" src="src/app/main.js">'));
 });

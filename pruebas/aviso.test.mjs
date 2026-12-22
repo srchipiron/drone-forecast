@@ -11,7 +11,9 @@ const MALO = { nombre: 'Tarifa', lat: 36.01, lon: -5.6 };
 const meteo = { bueno: respuestaOpenMeteo({ viento: 3 }), malo: respuestaOpenMeteo({ viento: 20, racha: 25 }) };
 
 test('motor: solo avisa de los favoritos con ventana VERDE mañana, la más larga primero', () => {
-  const corto = respuestaOpenMeteo({ viento: (k) => (k >= 24 + 10 && k < 24 + 12 ? 3 : 20) });
+  // Flojo en los instantes de las 10, 11 y 12: los tramos de 10 a 11 y de 11
+  // a 12 (el viento de cada tramo es el mayor de sus extremos).
+  const corto = respuestaOpenMeteo({ viento: (k) => (k >= 24 + 10 && k <= 24 + 12 ? 3 : 20) });
   const v = ventanasManana(
     [
       { lugar: { nombre: 'Corto', lat: 40, lon: -3.7 }, meteo: leerPrevision(corto) },
@@ -234,7 +236,8 @@ test('planes de una traza: avisa si empeora en cualquiera de sus puntos, no solo
   await comprobarAvisos(r, { ahora: AHORA });
   assert.equal(r.avisos.length, 1, 'el punto malo de la traza manda');
   assert.match(r.avisos[0].body, /de verde a rojo/);
-  const multi = pedidas.filter((u) => u.includes('api.open-meteo.com'));
+  const multi = pedidas.filter((u) => u.includes('/v1/forecast') && !u.includes('models='));
   assert.equal(multi.length, 1, 'una sola descarga con los dos puntos');
+  assert.equal(pedidas.filter((u) => u.includes('models=')).length, 1, 'y una con el acuerdo entre modelos de los dos');
   assert.match(multi[0], /latitude=40\.3000,36\.0100/);
 });

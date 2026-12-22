@@ -5,6 +5,7 @@
 import { eventosSol, posicionSol } from './astro.js';
 import { DRONES, SUCESORES, dronPorId, idDron } from './drones.js';
 import { escenariosEnAltura } from './conjunto.js';
+import { pesoObservacion } from './metar.js';
 import { kpEn } from './kp.js';
 import { factorRelieve } from './relieve.js';
 import { techoNubes, zonaValida } from './meteo.js';
@@ -12,8 +13,8 @@ import { misionActiva } from './misiones.js';
 import { antiguedadDias, contarVisibles } from './satelites.js';
 import { irradianciaPanel } from './irradiancia.js';
 import { evaluarHora } from './veredicto.js';
-import { mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
-import { rachaEnAltura, vientoEnAltura } from './viento.js';
+import { aunSirve, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
+import { mezclaViento, nivelesConMezcla, pendienteViento, rachaEnAltura, vientoEnAltura } from './viento.js';
 
 export const AJUSTES_INICIALES = {
   // Para qué se usa la app: volar un dron o ir en moto (semáforo y pantallas distintos).
@@ -40,12 +41,6 @@ export const AJUSTES_INICIALES = {
   // Los drones que tiene el piloto, para comparar el veredicto de ahora con cada uno.
   misDrones: [],
 };
-
-// La hora en curso cuenta para la ventana mientras le queden al menos 20 min:
-// lo que tarda montar, calibrar y despegar (o equiparse y arrancar la moto).
-// A las 12:55, «ventana 12:00-13:00» es una ventana que ya no se puede usar.
-const QUEDA_MINIMO = 20 * 60000;
-const aunSirve = (ahora) => (h) => h.ms + 3600000 - QUEDA_MINIMO > ahora;
 
 // Contar satélites es lo más caro de la previsión (posición de cada uno,
 // cada hora). Con las mismas órbitas, sitio, hora y altura sale lo mismo:
@@ -121,31 +116,52 @@ function horasDesdeHelada(horas, k) {
   return null;
 }
 
+// null si no se conocen las n horas previas: no se da por seco lo que no se sabe.
 function sumaPrevia(horas, k, n) {
+  if (k < n) return null;
   let s = 0;
   let alguna = false;
-  for (let j = Math.max(0, k - n); j < k; j++) {
+  for (let j = k - n; j < k; j++) {
     if (Number.isFinite(horas[j].lluvia)) {
       s += horas[j].lluvia;
       alguna = true;
     }
   }
-  return alguna ? s : k === 0 ? 0 : null;
+  return alguna ? s : null;
+}
+
+// La racha a 10 m cuando se corrige el viento. Si la mezcla de modelos lo
+// sube, la racha del principal sube lo mismo (si no, quedaría por debajo del
+// viento medio); si lo baja, se deja, que es lo prudente. La corrección del
+// METAR la mueve en los dos sentidos: es una medida. Y en el tramo del METAR
+// no baja de la racha medida.
+function rachaCorregida(h, mezcla, ajuste, obs) {
+  let r = Number.isFinite(h.racha10) ? Math.max(0, h.racha10 + Math.max(0, mezcla || 0) + ajuste) : h.racha10;
+  if (ajuste && Number.isFinite(obs.racha) && obs.ms >= h.ms - 3600000 && obs.ms < h.ms + 3600000) r = Math.max(Number.isFinite(r) ? r : 0, obs.racha);
+  return r;
+}
+
+// Los escenarios de los conjuntos, con la misma corrección del METAR.
+function desplazar(grupos, ajuste) {
+  if (!grupos || !ajuste) return grupos;
+  return grupos.map((g) => ({ ...g, vientos: g.vientos.map((v) => Math.max(0, v + ajuste)), rachas: g.rachas.map((r) => (r === null ? null : Math.max(0, r + ajuste))) }));
 }
 
 /**
  * @param {object} p
  * @param {{horas: object[], zona: string, elevacion: number}} p.meteo  leerPrevision()
+ *   (planes y favoritos traen dentro su `consenso` y su `relieve`)
  * @param {Map} [p.consenso]  leerConsenso()
  * @param {Map} [p.conjunto]  leerConjuntos(): los escenarios del viento de cada modelo
  * @param {number[]|null} [p.relieve]  leerRelieve(): alturas del entorno
+ * @param {object|null} [p.observacion]  metar.js observacion(): el viento medido en el aeropuerto cercano
  * @param {object[]} [p.kp]  leerKp()
  * @param {object[]} [p.satelites]  formato de data/gnss.json
  * @param {{lat: number, lon: number}} p.lugar
  * @param {object} p.ajustes
  * @param {number} [p.ahora]
  */
-export function construirPrevision({ meteo, consenso = new Map(), conjunto = new Map(), relieve = null, kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
+export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map(), conjunto = new Map(), relieve = meteo.relieve ?? null, observacion = null, kp = [], satelites = [], lugar, ajustes, ahora = Date.now() }) {
   const aj = normalizarAjustes(ajustes);
   const dron = dronPorId(aj.dron, aj.personalizado);
   const mision = misionActiva(aj);
@@ -160,11 +176,33 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
   const oro = moto ? null : factorRelieve(relieve, altitud);
   const fOro = oro?.factor ?? 1;
 
-  const horas = meteo.horas.map((base, k, todas) => {
+  const horas = meteo.horas.map((original, k, todas) => {
+    // El viento de consenso de los modelos (viento.js) en vez del de uno
+    // solo: el perfil vertical es el del principal, el viento de abajo, el de
+    // la mezcla. Sin bastantes modelos (en moto no se piden), el principal.
+    const cons = consenso.get(original.ms);
+    const mezcla = mezclaViento(cons?.valores);
+    // Y lo que mide ahora el aeropuerto cercano (metar.js): su diferencia con
+    // los modelos se suma, cada vez menos, a las próximas horas.
+    const peso = moto ? 0 : pesoObservacion(observacion, original.ms);
+    const ajuste = peso > 0.02 ? observacion.diferencia * peso : 0;
+    const v10 = (mezcla?.valor ?? original.niveles[10]) + ajuste;
+    const base = mezcla || ajuste
+      ? {
+          ...original,
+          niveles: nivelesConMezcla(original.niveles, Number.isFinite(v10) ? Math.max(0, v10) : null),
+          // La racha se mueve con el viento; y en la hora del METAR, nunca
+          // por debajo de la racha medida.
+          racha10: rachaCorregida(original, mezcla ? mezcla.valor - original.niveles[10] : 0, ajuste, observacion),
+        }
+      : original;
     const modelo = vientoEnAltura(base.niveles, altitud);
     const viento = { ...modelo, valor: Number.isFinite(modelo.valor) ? modelo.valor * fOro : modelo.valor };
     const h = {
       ...base,
+      // La mezcla y, para enseñarlo al lado, lo que decía el principal solo.
+      mezcla: mezcla && { ...mezcla, principal10: original.niveles[10] },
+      observado: ajuste ? { ...observacion, peso, ajuste, edadMin: Math.round((ahora - observacion.ms) / 60000) } : null,
       viento10: base.niveles[10],
       vientoAlt: viento.valor,
       estimado: viento.estimado,
@@ -172,6 +210,8 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
       rachaAlt: rachaEnAltura(base.racha10, base.niveles[10], viento.valor),
       dirAlt: altitud >= 60 && Number.isFinite(base.dir120) ? base.dir120 : base.dir10,
       solElev: posicionSol(base.ms + 1800000, lugar.lat, lugar.lon).elevacion,
+      // Con el vuelo nocturno sin permitir, la luz se juzga con la del final (fLuz).
+      solFin: posicionSol(base.ms + 3600000, lugar.lat, lugar.lon).elevacion,
       techo: techoNubes(base.temp, base.td),
       radiacionPanel: irradianciaPanel({
         global: base.radiacion,
@@ -189,16 +229,16 @@ export function construirPrevision({ meteo, consenso = new Map(), conjunto = new
       lluviaPrev3h: sumaPrevia(todas, k, 3),
       lluviaPrev6h: sumaPrevia(todas, k, 6),
       horasDesdeHelada: horasDesdeHelada(todas, k),
-      ...(consenso.get(base.ms) ?? { dispersion: null, modelos: 0 }),
+      ...(cons ?? { dispersion: null, modelos: 0 }),
       // Los escenarios del conjunto a la altura de vuelo; la probabilidad se
       // saca en el factor, con el límite del dron que se esté mirando.
-      escenarios: moto ? null : escenariosEnAltura(conjunto.get(base.ms), base.niveles[10], viento.valor, base.racha10),
+      escenarios: moto ? null : escenariosEnAltura(desplazar(conjunto.get(base.ms), ajuste), base.niveles[10], viento.valor, base.racha10, pendienteViento(altitud) * fOro),
     };
     // La peor racha de los modelos, llevada a la altura de vuelo como la
     // principal (mismo exceso sobre el viento medio que a 10 m).
     const rachasM = Object.entries(h.rachas ?? {});
     h.rachaModelos = rachasM.length
-      ? rachasM.map(([modelo, g]) => ({ modelo, valor: rachaEnAltura(g, base.niveles[10], viento.valor) })).reduce((a, b) => (b.valor > a.valor ? b : a))
+      ? rachasM.map(([modelo, g]) => ({ modelo, valor: rachaEnAltura(Math.max(0, g + ajuste), base.niveles[10], viento.valor) })).reduce((a, b) => (b.valor > a.valor ? b : a))
       : null;
     return { ...h, ...evaluarHora(h, ctx) };
   });

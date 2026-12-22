@@ -29,6 +29,7 @@ function fecha(ms, zona) {
  * @param {object | null} d.prevision  construirPrevision()
  * @param {{descargado: number, desdeCache: boolean, horas: number, elevacion: number | null, consenso?: number, escenarios?: number}} d.meteo
  * @param {{tramos: number}} d.kp
+ * @param {{icao: string|null, intentos: string[], fuente: string|null}|null} [d.metar]  lo que contestó cada fuente de METAR
  * @param {{total: number, origen: string | null, actualizado: string | null}} d.orbitas
  * @param {{estado: string, zonas: object[], motivos?: string[]} | null} [d.enaire]
  * @param {{disponible: boolean, activo: boolean, ultimo?: string} | null} [d.aviso]  aviso de ventana
@@ -67,6 +68,16 @@ export function informeDiagnostico(d) {
         p.relieve.factor > 1 ? ` · viento +${Math.round((p.relieve.factor - 1) * 100)} %` : ''
       }`,
     );
+  if (d.metar) {
+    const o = p?.actual?.observado ?? p?.horas?.find((h) => h.observado)?.observado;
+    l.push(
+      d.metar.icao
+        ? `METAR ${d.metar.icao}: ${d.metar.intentos.join(' · ') || 'sin intentos'}${
+            o ? ` · medido ${o.viento.toFixed(1)} m/s hace ${o.edadMin} min, modelos ${o.modelo10.toFixed(1)} → ${o.diferencia >= 0 ? '+' : ''}${o.diferencia.toFixed(1)} m/s` : ''
+          }`
+        : 'METAR: ningún aeropuerto a menos de 30 km (o con menos de 300 m de desnivel)',
+    );
+  }
   l.push(`Kp: ${d.kp.tramos} tramos${p?.actual ? ` · ahora ${Number.isFinite(p.actual.kp) ? p.actual.kp.toFixed(1) : 'sin dato'}` : ''}`);
   l.push(
     `Órbitas: ${d.orbitas.total}${d.orbitas.origen ? ` (${d.orbitas.origen})` : ''}${d.orbitas.actualizado ? ` ${hace(Date.parse(d.orbitas.actualizado), ahora)}` : ''}${p && !p.satelitesDisponibles ? ' · NO SE USAN' : ''}`,

@@ -5,7 +5,7 @@
 
 import { MODOS } from './misiones.js';
 import { limpiarPuntos } from './traza.js';
-import { porQueNo } from './ventanas.js';
+import { aunSirve, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
 
 const HORA = 3600000;
 const RANGO = { ok: 0, precaucion: 1 };
@@ -16,7 +16,7 @@ export const MAXIMO_HORAS_JORNADA = 8;
 export const TIPOS_TRABAJO = MODOS.profesional.misiones;
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
-const esFecha = (s) => typeof s === 'string' && FECHA.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(`${s}T12:00:00Z`).toISOString().slice(0, 10) === s;
+export const esFecha = (s) => typeof s === 'string' && FECHA.test(s) && !Number.isNaN(Date.parse(`${s}T12:00:00Z`)) && new Date(`${s}T12:00:00Z`).toISOString().slice(0, 10) === s;
 const entero = (v, min, max) => {
   const n = Math.round(Number(v));
   return Number.isFinite(n) && n >= min && n <= max ? n : null;
@@ -66,7 +66,8 @@ export function crearTrabajo(d, ahora = Date.now()) {
   const ajustes = JSON.parse(JSON.stringify({ ...resto, modo: 'profesional', mision: d.tipo }));
   return {
     trabajo: {
-      id: typeof d.id === 'string' && d.id ? d.id.slice(0, 40) : `t${ahora.toString(36)}`,
+      // Va tal cual en el UID del .ics: nada de saltos de línea ni rarezas.
+      id: typeof d.id === 'string' && /^[\w.-]{1,40}$/.test(d.id) ? d.id : `t${ahora.toString(36)}`,
       nombre,
       lugar: { nombre: String(l.nombre ?? '').slice(0, 120), lat: centro.lat, lon: centro.lon, ...(forma === 'punto' ? {} : { forma, puntos }) },
       tipo: d.tipo,
@@ -115,7 +116,7 @@ export function valorarDia(dia, trabajo, zona, ahora = Date.now(), ocupado = [])
     const { hora } = partesLocales(h.ms, zona);
     return hora >= trabajo.horaInicio && hora < trabajo.horaFin;
   });
-  const futuras = enHorario.filter((h) => h.ms + HORA > ahora);
+  const futuras = enHorario.filter(aunSirve(ahora));
   if (!futuras.length) return { clave: dia.clave, estado: 'no', porQue: enHorario.length ? 'ya pasó' : 'fuera de horario' };
   const n = trabajo.horasJornada;
   // Las horas en que ya vuela otro trabajo que no se puede solapar.
@@ -196,7 +197,7 @@ const GRAVEDAD = { ok: 0, 'sin-dato': 1, precaucion: 2, no: 3 };
  * Solo las horas que tienen todos los puntos.
  * @param {Array<{zona: string, dias: object[]}>} lista  una construirPrevision() por punto
  */
-export function combinarPrevisiones(lista) {
+export function combinarPrevisiones(lista, ahora = Date.now()) {
   if (lista.length === 1) return lista[0];
   const [primera, ...resto] = lista;
   const porMs = resto.map((p) => new Map(p.horas.map((h) => [h.ms, h])));
@@ -215,8 +216,16 @@ export function combinarPrevisiones(lista) {
   };
   const dias = primera.dias
     .map((d) => ({ ...d, horas: d.horas.map(combinar).filter(Boolean) }))
-    .filter((d) => d.horas.length);
-  return { ...primera, horas: dias.flatMap((d) => d.horas), dias, puntos: lista.length };
+    .filter((d) => d.horas.length)
+    .map((d) => {
+      // La ventana, de las horas combinadas: la del primer punto no vale.
+      const futuras = d.horas.filter(aunSirve(ahora));
+      const ventana = mejorVentana(futuras, { deDia: primera.ajustes?.uso === 'moto' });
+      return { ...d, ventana, porQue: ventana ? null : porQueNo(futuras) };
+    });
+  const horas = dias.flatMap((d) => d.horas);
+  // Los otros drones se calcularon solo con el primer punto: fuera.
+  return { ...primera, horas, dias, actual: horas.find((h) => ahora >= h.ms && ahora < h.ms + HORA) ?? null, proxima: proximaVentana(dias), otrosDrones: [], ventanasDrones: [], puntos: lista.length };
 }
 
 /**

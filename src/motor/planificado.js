@@ -4,8 +4,9 @@
 // rojo). El juicio de cada hora es el de construirPrevision: el mismo que
 // enseña la pantalla.
 
+import { aunSirve } from './ventanas.js';
 import { zonaValida } from './meteo.js';
-import { fmtHora } from './unidades.js';
+import { fechaPosible, fmtHora } from './unidades.js';
 
 export const DURACIONES = [1, 2, 3, 4, 5, 6, 7, 8];
 export const MAXIMO_PLANES = 20;
@@ -79,7 +80,7 @@ export function planesValidos(lista, ahora = Date.now(), margen = 0) {
         // El id va tal cual en el UID del .ics: nada de saltos de línea ni rarezas.
         /^[\w.-]{1,60}$/.test(p.id) &&
         (p.zona === undefined || p.zona === '' || zonaValida(p.zona)) &&
-        Number.isFinite(p.ms) &&
+        fechaPosible(p.ms) &&
         DURACIONES.includes(p.horas) &&
         p.lugar &&
         Number.isFinite(p.lugar.lat) &&
@@ -223,11 +224,12 @@ export function icsPlan(plan, val = null, ahora = Date.now()) {
  */
 export function huecosPlan(p, horas, ahora = Date.now()) {
   const todas = p?.horas ?? [];
+  const sirve = aunSirve(ahora);
   const buscar = (vale) => {
     const salida = [];
     for (const dia of p?.dias ?? []) {
       const inicio = dia.horas.find((h) => {
-        if (h.ms + HORA <= ahora) return false;
+        if (!sirve(h)) return false;
         const k = todas.indexOf(h);
         const tramo = todas.slice(k, k + horas);
         // Seguidas de verdad: sin huecos en la previsión entre una y otra.

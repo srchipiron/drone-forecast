@@ -1,6 +1,7 @@
 // Aviso de ventana: qué favoritos tienen mañana una ventana VERDE y qué dice
 // la notificación. Sale de construirPrevision con los mismos ajustes que la
-// pantalla, así que avisa de lo mismo que luego enseña la app.
+// pantalla, el acuerdo entre modelos y el relieve (dentro de `meteo`). Le
+// faltan los escenarios de los conjuntos, que la pantalla sí mira.
 
 import { construirPrevision } from './prevision.js';
 import { fmtHora } from './unidades.js';

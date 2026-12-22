@@ -38,6 +38,8 @@ export function crearRutasUI({ esc, ajustes }) {
   let mapa = null;
   let resultados = [];
   let turnoBusqueda = 0;
+  // Cada vez que se abre el diálogo: un GPS que llega tarde no toca otra ruta.
+  let turnoDialogo = 0;
   /** Los desplegables abiertos («id:mapa», «id:tramos»): repintar no los cierra. */
   const abiertos = new Set();
   /** Por id de ruta: su mapa ({caja, mapa}), que se conserva entre repintados. */
@@ -245,6 +247,7 @@ export function crearRutasUI({ esc, ajustes }) {
   function abrir(id = null) {
     const ruta = id ? rutas.find((r) => r.id === id) : null;
     editando = ruta?.id ?? null;
+    turnoDialogo++;
     fuente = ruta?.fuente ?? 'mapa';
     dibujo = ruta ? ruta.puntos.map((p, i) => ({ ...p, nombre: ruta.paradas[i] ?? '' })) : [];
     $('#titulo-ruta').textContent = ruta ? 'Editar ruta' : 'Nueva ruta';
@@ -292,13 +295,15 @@ export function crearRutasUI({ esc, ajustes }) {
   }
 
   async function ubicacion(b) {
+    const turno = turnoDialogo;
+    const vigente = () => turno === turnoDialogo && $('#dlg-ruta').open;
     if (!navigator.geolocation) return void ($('#ruta-error').textContent = 'Este navegador no da la ubicación: busca el sitio o tócalo en el mapa.');
     b.classList.add('girando');
     try {
       const p = await pedirUbicacion(navigator.geolocation);
-      anadir({ lat: p.coords.latitude, lon: p.coords.longitude }, 'Mi ubicación', true);
+      if (vigente()) anadir({ lat: p.coords.latitude, lon: p.coords.longitude }, 'Mi ubicación', true);
     } catch (e) {
-      $('#ruta-error').textContent = mensajeUbicacion(e);
+      if (vigente()) $('#ruta-error').textContent = mensajeUbicacion(e);
     } finally {
       b.classList.remove('girando');
     }
@@ -329,13 +334,17 @@ export function crearRutasUI({ esc, ajustes }) {
     if (dibujo.length < 2) return void ($('#ruta-error').textContent = 'Hacen falta al menos dos paradas: la salida y la llegada.');
     if (!editando && rutas.length >= MAXIMO_RUTAS) return void ($('#ruta-error').textContent = `Como mucho ${MAXIMO_RUTAS} rutas: borra alguna.`);
     const nueva = crearRuta({ nombre: $('#ruta-nombre').value, puntos: dibujo, velocidad: Number($('#ruta-velocidad').value), fuente, paradas: dibujo.map((p) => p.nombre) });
+    const antes = rutas;
+    if (editando) nueva.id = editando;
+    rutas = editando ? rutas.map((r) => (r.id === editando ? nueva : r)) : [nueva, ...rutas];
+    if (!guardar()) {
+      rutas = antes;
+      return void ($('#ruta-error').textContent = 'No se ha guardado: el navegador no deja guardar más datos en este móvil (sin espacio o en modo privado).');
+    }
     if (editando) {
-      nueva.id = editando;
       mapas.delete(editando);
-      rutas = rutas.map((r) => (r.id === editando ? nueva : r));
       elegida.delete(editando);
-    } else rutas = [nueva, ...rutas];
-    guardar();
+    }
     $('#dlg-ruta').close();
     mirar();
   }
@@ -436,5 +445,5 @@ export function crearRutasUI({ esc, ajustes }) {
     if (Date.now() - pintadoEn >= 10 * 60000 && !$('#lista-rutas')?.contains(document.activeElement)) pintar();
   }
 
-  return { pintar, mirar, tic, clic, enlazar, cuantas: () => rutas.length, recargar: () => (datos.clear(), memoPrevisiones.clear(), mirar()) };
+  return { pintar, mirar, tic, clic, enlazar, cuantas: () => rutas.length, releer: () => ((rutas = rutasValidas(almacen.rutas())), mirar()), recargar: () => (datos.clear(), memoPrevisiones.clear(), mirar()) };
 }

@@ -1388,7 +1388,7 @@ try {
     await pM.route('https://api.open-meteo.com/**', (x) => {
       const u = x.request().url();
       if (u.includes('/elevation')) return x.fulfill({ json: { elevation: Array(17).fill(650) } });
-      if (u.includes('past_days=1')) {
+      if (u.includes('models=') && u.includes('past_days=1')) {
         const t = meteo().hourly.time;
         return x.fulfill({ json: { hourly: { time: t, wind_speed_10m_ecmwf_ifs025: t.map(() => 2), wind_speed_10m_gfs_seamless: t.map(() => 2), wind_speed_10m_icon_seamless: t.map(() => 2) } } });
       }
@@ -1408,6 +1408,129 @@ try {
     await pM.getByRole('button', { name: 'Diagnóstico' }).click();
     assert.match(await pM.inputValue('#txt-diagnostico'), /METAR LEGT: proxy bloqueada · iem ok · metno bloqueada · awc bloqueada · medido 8\.2 m\/s hace \d+ min, modelos 2\.0 → \+6\.2 m\/s/);
     await ctxM.close();
+  }
+
+  // Auditoría de la 0.61.0: un GPS que llega tarde, el almacenamiento lleno,
+  // un sitio nuevo sin cobertura, el mapa al cambiar de sitio y dos ventanas.
+  {
+    const ctxA = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    const manana = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    await ctxA.addInitScript((dia) => {
+      // El GPS contesta cuando la prueba quiera.
+      const g = { getCurrentPosition: (ok) => (window.__gps = ok), watchPosition: (ok) => ((window.__gps = ok), 1), clearWatch: () => {} };
+      Object.defineProperty(navigator, 'geolocation', { value: g, configurable: true });
+      if (localStorage.getItem('drone-forecast:lugar')) return;
+      localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: '', lat: 40.3, lon: -3.73 }));
+      const t = { nombre: 'Obra B', lugar: { nombre: 'Sitio B', lat: 40.5, lon: -3.7 }, tipo: 'general', desde: dia, hasta: dia, horaInicio: 9, horaFin: 14, jornadas: 1, horasJornada: 2, fraccionable: false, exclusivo: false, ajustes: {}, planes: [] };
+      localStorage.setItem('drone-forecast:trabajos', JSON.stringify([{ ...t, id: 'tb' }]));
+      const ms = Math.floor(Date.now() / 3600000) * 3600000 + 3 * 3600000;
+      localStorage.setItem('drone-forecast:planes', JSON.stringify([{ id: 'plan-lejos', ms, horas: 1, lugar: { nombre: 'Lejos', lat: 42.1, lon: -4.2 }, zona: 'Europe/Madrid', nota: '', ajustes: {}, estado: 'ok' }]));
+    }, manana);
+    const pA = await ctxA.newPage();
+    pA.on('pageerror', (e) => errores.push(e.message));
+    for (const r of ['https://services.swpc.noaa.gov/**', 'https://celestrak.org/**', 'https://servais.enaire.es/**']) await ctxA.route(r, (x) => x.fulfill({ json: r.includes('enaire') ? { features: [] } : [] }));
+    let sinRed = false;
+    let pedidasA = 0;
+    let sinOrbitas = true;
+    await ctxA.route('**/data/gnss.json', (x) => (sinOrbitas ? x.abort() : x.fulfill({ json: { actualizado: new Date().toISOString(), satelites: [{ nombre: 'GPS-1', constelacion: 'GPS', epoca: Date.now() - 3600000, n: 2.0056, e: 0.01, i: 55, raan: 1, argp: 2, M: 3 }] } })));
+    await ctxA.route('https://api.open-meteo.com/**', (x) => {
+      if (sinRed) return x.abort();
+      const u = x.request().url();
+      if (u.includes('/elevation')) return x.fulfill({ json: { elevation: Array(17).fill(650) } });
+      if (!u.includes('models=')) pedidasA++;
+      return x.fulfill({ json: meteo() });
+    });
+    const posicion = () => pA.evaluate(() => window.__gps({ coords: { latitude: 36.72, longitude: -4.42, accuracy: 5 }, timestamp: Date.now() }));
+    const guardado = (k) => pA.evaluate((c) => JSON.parse(localStorage.getItem(`drone-forecast:${c}`)), k);
+    await pA.goto(url);
+    await pA.locator('#ahora .cartel').waitFor();
+
+    // «Actualizar» sin cobertura no borra lo que se sabía de un plan en otro
+    // sitio; y las órbitas que no llegaron al abrir se vuelven a pedir.
+    const plan = pA.locator('#planes').filter({ hasText: /Verde|Ámbar|Rojo/ });
+    await plan.waitFor();
+    sinRed = true;
+    sinOrbitas = false;
+    await pA.click('#btn-recargar');
+    await pA.locator('#aviso').filter({ hasText: 'No se pudo descargar' }).waitFor();
+    await pA.locator('#fuentes').filter({ hasText: '1 órbitas' }).waitFor({ state: 'attached' });
+    assert.match(await pA.textContent('#planes'), /Verde|Ámbar|Rojo/);
+    assert.doesNotMatch(await pA.textContent('#planes'), /No se pudo/);
+    sinRed = false;
+    await pA.evaluate(() => window.dispatchEvent(new Event('online')));
+
+    // El GPS pedido en «Nuevo trabajo» no mueve el trabajo que se abre después.
+    await pA.click('#pestana-trabajos');
+    await pA.locator('[data-accion="nuevo-trabajo"]').first().click();
+    await pA.click('[data-accion="trab-gps"]');
+    await pA.waitForFunction(() => window.__gps);
+    await pA.click('[data-accion="cerrar-trabajo"]');
+    await pA.click('[data-editar-trabajo="tb"]');
+    await posicion();
+    await pA.waitForTimeout(100);
+    await pA.click('#form-trabajo button[type="submit"]');
+    assert.deepEqual((await guardado('trabajos')).map((t) => t.lugar.lat), [40.5], 'el trabajo sigue en su sitio');
+
+    // Con «He volado» abierto, un GPS que llega no cambia de sitio.
+    await pA.click('#pestana-prevision');
+    await pA.evaluate(() => (window.__gps = null));
+    await pA.click('#btn-gps');
+    await pA.waitForFunction(() => window.__gps);
+    await pA.click('#ahora [data-accion="volado"]');
+    await posicion();
+    // Y con el almacenamiento lleno, el diálogo no se cierra como si nada.
+    await pA.evaluate(() => {
+      window.__set = Storage.prototype.setItem;
+      Storage.prototype.setItem = () => {
+        throw new DOMException('lleno', 'QuotaExceededError');
+      };
+    });
+    await pA.check('#form-vuelo input[value="bien"]');
+    await pA.click('#form-vuelo button[type="submit"]');
+    await pA.locator('#vuelo-error').filter({ hasText: 'No se ha guardado' }).waitFor();
+    assert.ok(await pA.locator('#dlg-vuelo').evaluate((d) => d.open));
+    await pA.evaluate(() => (Storage.prototype.setItem = window.__set));
+    await pA.click('#form-vuelo button[type="submit"]');
+    assert.equal((await guardado('diario'))[0].lugar.nombre, 'Getafe', 'el vuelo, donde decía el diálogo');
+
+    // Sitio nuevo sin cobertura: al volver la red se pide solo.
+    await pA.click('#pestana-prevision');
+    await pA.click('#btn-lugar');
+    await pA.click('#btn-mapa');
+    await pA.locator('#mapa').click({ position: { x: 100, y: 100 } });
+    assert.equal(await pA.locator('#btn-usar-punto').isDisabled(), false);
+    sinRed = true;
+    await pA.fill('#txt-buscar', '41.39, 2.16');
+    await pA.press('#txt-buscar', 'Enter');
+    await pA.click('[data-res="0"]');
+    await pA.locator('#aviso').filter({ hasText: 'No se pudo descargar' }).waitFor();
+    sinRed = false;
+    pedidasA = 0;
+    await pA.evaluate(() => window.dispatchEvent(new Event('online')));
+    await pA.locator('#ahora .cartel').waitFor();
+    assert.equal(pedidasA > 0, true);
+    // El mapa ya no guarda el punto del sitio anterior.
+    await pA.click('#btn-lugar');
+    assert.equal(await pA.locator('#btn-usar-punto').isDisabled(), true);
+
+    // Dos ventanas con lo mismo guardado: ninguna pisa los favoritos de la otra.
+    const pB = await ctxA.newPage();
+    await pB.goto(url);
+    await pB.locator('#ahora .cartel').waitFor();
+    await pB.click('#btn-lugar');
+    await pB.click('[data-accion="guardar-fav"]');
+    await pA.locator('#favoritos [data-fav]').waitFor({ timeout: 5000 }).catch(() => {});
+    await pA.fill('#txt-buscar', '40.31, -3.72');
+    await pA.press('#txt-buscar', 'Enter');
+    await pA.click('[data-res="0"]');
+    await pA.locator('#ahora .cartel').waitFor();
+    await pA.click('#btn-lugar');
+    await pA.click('[data-accion="guardar-fav"]');
+    assert.equal((await guardado('favoritos')).length, 2);
+    // Al quitar uno, el foco no se pierde.
+    await pA.click('[data-quitar="0"]');
+    assert.equal(await pA.evaluate(() => document.activeElement !== document.body), true);
+    await ctxA.close();
   }
 
   // Auditoría (17-12-2026): búsqueda lenta que pisaba a la nueva, «Nubes por

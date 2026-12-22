@@ -78,6 +78,21 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
   - Una copia de seguridad estropeada ya no puede dejar la app sin abrir la
     lista de planes o el diario.
   - La agenda con muchos trabajos no se recalcula cada vez que se repinta.
+- **Y de la pantalla y la red:**
+  - Un GPS que contesta tarde ya no cambia el sitio de otro trabajo, de una
+    ruta o del vuelo que estás apuntando.
+  - Si el móvil se queda sin espacio, la app suelta lo que puede volver a
+    descargar para guardar lo tuyo; y si ni así cabe, lo dice y no cierra lo
+    que estabas apuntando. Importar una copia es todo o nada.
+  - Al recuperar la cobertura se pide lo que falló: el sitio nuevo, los
+    planes, los trabajos y las órbitas de los satélites. «Actualizar» sin
+    cobertura ya no borra la previsión de tus planes.
+  - Un sitio que ya tenías guardado sale al momento, mientras llega lo nuevo.
+  - El mapa de elegir sitio va al sitio nuevo y se pone al día si cambias de
+    altura o de dron.
+  - Con la app del dron y la de la moto abiertas a la vez, una ya no borra los
+    favoritos de la otra.
+  - «Nubes por altura» se carga sola al cambiar de sitio si la tenías abierta.
 - **El viento de cada hora, el peor de la hora:** el tramo de 14 a 15 h
   usaba el viento de las 14:00 en punto; si a las 15:00 ya soplaba fuerte,
   no se veía. Ahora cuenta el mayor de los dos, como ya se hacía con las

@@ -47,3 +47,43 @@ test('caché: con el almacenamiento lleno suelta las viejas hasta que cabe', () 
   assert.equal(almacen.cache(0, 0), null);
   tope = Infinity;
 });
+
+// Un tope para todo junto, como la cuota de verdad.
+function conCuota(total, f) {
+  const antes = localStorage.setItem;
+  localStorage.setItem = (k, v) => {
+    const otros = [...datos].reduce((s, [c, x]) => s + (c === k ? 0 : x.length), 0);
+    if (otros + String(v).length > total) throw new Error('QuotaExceededError');
+    datos.set(k, String(v));
+  };
+  try {
+    f();
+  } finally {
+    localStorage.setItem = antes;
+  }
+}
+
+test('sin espacio: lo tuyo cabe a costa de lo que se vuelve a descargar', () => {
+  datos.clear();
+  almacen.guardarCache(prevision(40, -3, 1));
+  almacen.guardarOrbitas({ satelites: 'x'.repeat(100) });
+  const lleno = [...datos.values()].reduce((s, v) => s + v.length, 0);
+  conCuota(lleno, () => {
+    assert.equal(almacen.guardarDiario([{ nota: 'y'.repeat(50) }]), true);
+    assert.equal(almacen.cache(40, -3), null);
+    assert.equal(almacen.guardarDiario([{ nota: 'y'.repeat(5000) }]), false, 'si ni así cabe, se dice');
+  });
+  assert.equal(almacen.diario()[0].nota.length, 50, 'y lo que había sigue');
+});
+
+test('restaurar una copia: todo o nada', () => {
+  datos.clear();
+  almacen.guardarFavoritos([{ nombre: 'Casa' }]);
+  almacen.guardarDiario([{ nota: 'a' }]);
+  const copia = { ajustes: {}, favoritos: [], diario: [{ nota: 'z'.repeat(3000) }], planes: [], trabajos: [], pantalla: 'auto', aviso: false };
+  conCuota(1000, () => assert.equal(almacen.restaurar(copia), false));
+  assert.deepEqual(almacen.favoritos(), [{ nombre: 'Casa' }]);
+  assert.deepEqual(almacen.diario(), [{ nota: 'a' }]);
+  assert.equal(almacen.restaurar(copia), true);
+  assert.deepEqual(almacen.favoritos(), []);
+});

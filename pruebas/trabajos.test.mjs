@@ -10,9 +10,9 @@ import { AHORA, LUGAR, constelacionSintetica, respuestaOpenMeteo } from './fixtu
 const sats = [...constelacionSintetica(AHORA, 'GPS'), ...constelacionSintetica(AHORA, 'Galileo', 3, 8)];
 const dia = (k) => Math.floor(k / 24);
 const horaDe = (k) => k % 24;
-function prev(viento) {
+function prev(viento, mision = 'general') {
   const meteo = leerPrevision(respuestaOpenMeteo({ viento, racha: (k) => viento(k) * 1.4 }));
-  return construirPrevision({ meteo, kp: [], satelites: sats, lugar: LUGAR, ajustes: { modo: 'profesional', mision: 'general' }, ahora: AHORA });
+  return construirPrevision({ meteo, kp: [], satelites: sats, lugar: LUGAR, ajustes: { modo: 'profesional', mision }, ahora: AHORA });
 }
 // El 22 y el 24, vendaval todo el día; el resto, calma.
 const p = prev((k) => ([1, 3].includes(dia(k)) ? 20 : 2));
@@ -158,4 +158,21 @@ test('trabajos que no se pueden solapar (vais los dos): se reserva el día del v
   const conPlan = organizarTodos([{ trabajo: b, p }, { trabajo: x, p }], AHORA, [{ inicio: Date.parse('2026-06-25T08:30:00Z'), fin: Date.parse('2026-06-25T09:00:00Z') }]);
   assert.deepEqual(inicio(conPlan.get('b')), ['2026-06-23', 9]);
   assert.deepEqual(inicio(conPlan.get('x')), ['2026-06-26', 9], 'el 23 lo tiene «b», el 24 viento y el 25 hay un vuelo a mano (de 10:30 a 11): ese día entero, no');
+});
+
+test('la hora propuesta es la mejor del día, no la primera: menos avisos y, en fotogrametría, sol más alto', async () => {
+  const { mejorTramo } = await import('../src/motor/ventanas.js');
+  const t = trabajo({ tipo: 'fotogrametria', desde: '2026-06-23', hasta: '2026-06-23', jornadas: 1, horaInicio: 8, horaFin: 20, horasJornada: 2 });
+  const foto = prev(() => 2, 'fotogrametria');
+  const dia23 = foto.dias.find((d) => d.clave === '2026-06-23');
+  const v = valorarDia(dia23, t, foto.zona, AHORA);
+  const elegidas = dia23.horas.filter((h) => h.ms >= v.inicio && h.ms < v.fin);
+  assert.equal(elegidas.length, 2);
+  assert.ok(elegidas.every((h) => h.solElev >= 45), 'sol alto: sombra más corta que el objeto');
+  assert.ok(horaLocal(v.inicio) < 13, 'pasados 45° no se retrasa más');
+  const aviso = (n, solElev) => ({ solElev, factores: [{ id: 'luz-foto', estado: 'ok' }, ...Array.from({ length: n }, (_, i) => ({ id: `x${i}`, estado: 'precaucion' }))] });
+  const [a, b, c] = [[aviso(2, 60)], [aviso(1, 20)], [aviso(1, 30)]];
+  assert.equal(mejorTramo([a, b, c]), c);
+  assert.equal(mejorTramo([a, b]), b, 'menos avisos pesa más que el sol');
+  assert.equal(mejorTramo([]), null);
 });

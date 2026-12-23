@@ -8,6 +8,28 @@
 const QUEDA_MINIMO = 20 * 60000;
 export const aunSirve = (ahora) => (h) => h.ms + 3600000 - QUEDA_MINIMO > ahora;
 
+// Por encima de 45° la sombra ya es más corta que el objeto, y con el gran
+// angular de mapeo el reflejo del sol empieza a entrar en la foto (48° con la
+// M3E): más alto ya no mejora nada.
+const SOL_SOBRA = 45;
+
+/**
+ * De varios tramos posibles del mismo día, el mejor: el que tiene menos avisos
+ * en ámbar; en fotogrametría, a igualdad, el de sol más alto (sombras más
+ * cortas). Si empatan, el primero.
+ * @param {Array<Array<{factores?: object[], solElev?: number}>>} lista  en orden de hora
+ */
+export function mejorTramo(lista) {
+  const avisos = (t) => t.reduce((s, h) => s + (h.factores ?? []).filter((f) => f.estado === 'precaucion' || f.estado === 'no').length, 0);
+  const sol = (t) => (t[0].factores?.some((f) => f.id === 'luz-foto') ? Math.min(SOL_SOBRA, ...t.map((h) => (Number.isFinite(h.solElev) ? h.solElev : 0))) : 0);
+  let mejor = null;
+  for (const t of lista) {
+    const x = { t, avisos: avisos(t), sol: sol(t) };
+    if (!mejor || x.avisos < mejor.avisos || (x.avisos === mejor.avisos && x.sol > mejor.sol + 0.01)) mejor = x;
+  }
+  return mejor?.t ?? null;
+}
+
 function tramos(horas, aceptable) {
   const salida = [];
   let actual = null;

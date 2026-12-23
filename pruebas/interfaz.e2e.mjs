@@ -789,6 +789,7 @@ try {
   await diaJornada.click();
   await page.locator('#lista-trabajos .t-prevision').waitFor();
   assert.equal(await diaJornada.getAttribute('aria-expanded'), 'true');
+  assert.match(await page.textContent('#lista-trabajos .t-prevision thead'), /Sol/, 'en fotogrametría, la altura del sol');
   assert.match(await page.textContent('#lista-trabajos .t-prevision strong'), /^Previsión del [^\s,]+, \d{1,2} [^\s,]+$/u);
   assert.ok((await page.locator('#lista-trabajos .t-prevision tbody tr').count()) >= 1);
   assert.equal(await page.locator('#lista-trabajos .t-prevision tr.en-ventana').count(), 1, 'la jornada de 1 h, marcada');
@@ -1476,6 +1477,7 @@ try {
     sinOrbitas = false;
     await pA.click('#btn-recargar');
     await pA.locator('#aviso').filter({ hasText: 'No se pudo descargar' }).waitFor();
+    assert.match(await pA.textContent('#aviso'), /no hay cobertura o el servicio no contesta\.[^]*previsión guardada (ahora mismo|hace )/, 'sin red: en castellano y con la edad de lo que se ve');
     await pA.locator('#fuentes').filter({ hasText: '1 órbitas' }).waitFor({ state: 'attached' });
     assert.match(await pA.textContent('#planes'), /Verde|Ámbar|Rojo/);
     assert.doesNotMatch(await pA.textContent('#planes'), /No se pudo/);

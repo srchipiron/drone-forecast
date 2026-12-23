@@ -6,7 +6,7 @@
 import { partesLocales } from './unidades.js';
 import { MODOS } from './misiones.js';
 import { limpiarPuntos } from './traza.js';
-import { aunSirve, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
+import { aunSirve, mejorTramo, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
 
 const HORA = 3600000;
 const RANGO = { ok: 0, precaucion: 1 };
@@ -99,7 +99,7 @@ export function trabajosValidos(lista) {
 export { partesLocales };
 
 /**
- * Un día del permiso: el primer tramo de `horasJornada` horas seguidas dentro
+ * Un día del permiso: el mejor tramo (mejorTramo) de `horasJornada` horas seguidas dentro
  * del horario, en verde si lo hay; si no, en ámbar. Sin tramo, el porqué.
  * @param {{clave: string, horas: object[]}} dia  un día de construirPrevision()
  */
@@ -114,11 +114,12 @@ export function valorarDia(dia, trabajo, zona, ahora = Date.now(), ocupado = [])
   // Las horas en que ya vuela otro trabajo que no se puede solapar.
   const libre = (h) => !ocupado.some((o) => h.ms < o.fin && h.ms + HORA > o.inicio);
   const buscar = (vale, conLibre = true) => {
+    const validos = [];
     for (let k = 0; k + n <= futuras.length; k++) {
       const tramo = futuras.slice(k, k + n);
-      if (tramo.every((h, i) => vale(h.estado) && (!conLibre || libre(h)) && h.ms === tramo[0].ms + i * HORA)) return tramo;
+      if (tramo.every((h, i) => vale(h.estado) && (!conLibre || libre(h)) && h.ms === tramo[0].ms + i * HORA)) validos.push(tramo);
     }
-    return null;
+    return mejorTramo(validos);
   };
   const volable = (e) => e === 'ok' || e === 'precaucion';
   const verde = buscar((e) => e === 'ok');

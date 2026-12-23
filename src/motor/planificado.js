@@ -4,7 +4,7 @@
 // rojo). El juicio de cada hora es el de construirPrevision: el mismo que
 // enseña la pantalla.
 
-import { aunSirve } from './ventanas.js';
+import { aunSirve, mejorTramo } from './ventanas.js';
 import { zonaValida } from './meteo.js';
 import { fechaPosible, fmtHora } from './unidades.js';
 
@@ -214,8 +214,8 @@ export function icsPlan(plan, val = null, ahora = Date.now()) {
 // ---------- Huecos para un plan ----------
 
 /**
- * Dónde cabe un vuelo de `horas` horas seguidas: el primer hueco de cada día
- * con todas sus horas en verde. Si en toda la previsión no hay ninguno
+ * Dónde cabe un vuelo de `horas` horas seguidas: el mejor hueco de cada día
+ * (mejorTramo) con todas sus horas en verde. Si en toda la previsión no hay ninguno
  * verde, los de ámbar (mejor eso que nada, y se dice).
  * @param {object} p  construirPrevision()
  * @param {number} horas
@@ -228,14 +228,16 @@ export function huecosPlan(p, horas, ahora = Date.now()) {
   const buscar = (vale) => {
     const salida = [];
     for (const dia of p?.dias ?? []) {
-      const inicio = dia.horas.find((h) => {
-        if (!sirve(h)) return false;
+      const validos = [];
+      for (const h of dia.horas) {
+        if (!sirve(h)) continue;
         const k = todas.indexOf(h);
         const tramo = todas.slice(k, k + horas);
         // Seguidas de verdad: sin huecos en la previsión entre una y otra.
-        return tramo.length === horas && tramo.every((x, i) => vale(x.estado) && x.ms === h.ms + i * HORA);
-      });
-      if (inicio) salida.push({ ms: inicio.ms, clave: dia.clave });
+        if (tramo.length === horas && tramo.every((x, i) => vale(x.estado) && x.ms === h.ms + i * HORA)) validos.push(tramo);
+      }
+      const mejor = mejorTramo(validos);
+      if (mejor) salida.push({ ms: mejor[0].ms, clave: dia.clave });
     }
     return salida;
   };

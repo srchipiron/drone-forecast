@@ -46,3 +46,15 @@ export function fmtHora(ms, zona) {
 // Un instante que Date puede representar: fuera de ahí, darle formato lanza un
 // error, y un dato así en una copia editada a mano rompía la pantalla siempre.
 export const fechaPosible = (ms) => typeof ms === 'number' && Math.abs(ms) <= 8.64e15;
+
+// La fecha (AAAA-MM-DD) y la hora de un instante en una zona.
+const formatosPartes = new Map();
+export function partesLocales(ms, zona) {
+  let f = formatosPartes.get(zona);
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
+    formatosPartes.set(zona, f);
+  }
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+  return { clave: `${p.year}-${p.month}-${p.day}`, hora: Number(p.hour) };
+}

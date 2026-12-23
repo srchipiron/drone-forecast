@@ -1841,6 +1841,59 @@ try {
   await p6.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
   await p6.locator('#actualizar').filter({ hasText: 'Hay una versión nueva' }).waitFor();
 
+  // ---------- Fotogrametría y simulador de sol ----------
+  {
+    const ctxS = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 1440, height: 900 }, serviceWorkers: 'block' });
+    await ctxS.route('https://**', (x) => x.abort());
+    await ctxS.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
+    await ctxS.addInitScript(() => {
+      localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Getafe', zona: 'Madrid', lat: 40.3, lon: -3.73 }));
+      if (!localStorage.getItem('drone-forecast:ajustes')) localStorage.setItem('drone-forecast:ajustes', JSON.stringify({ modo: 'profesional', mision: 'fotogrametria', dron: 'm3e', altitud: 100 }));
+    });
+    try {
+      const pS = await ctxS.newPage();
+      pS.on('pageerror', (e) => errores.push(e.message));
+      await pS.goto(url);
+      await pS.locator('#ahora .cartel').waitFor();
+      await pS.locator('#dias .dia').nth(1).click();
+      assert.match(await pS.textContent('#foto h2'), /Sol y sombras · Mañana/);
+      assert.match(await pS.textContent('#foto-resumen'), /El sol llega a su punto más alto a las \d\d:\d\d, con \d+°/);
+      assert.ok((await pS.locator('#foto-horas tbody tr').count()) >= 8, 'una fila por hora de sol');
+      assert.match(await pS.locator('#foto-horas tbody tr').nth(3).textContent(), /\d+° (E|SE|S)/);
+      // Las cuentas: M3E a 100 m, GSD de 2,69 cm; se guardan al cambiar.
+      await pS.locator('#foto .mas-cuentas summary').click();
+      assert.match(await pS.textContent('#foto-cuentas'), /2,69 cm/);
+      await pS.locator('#foto-hectareas').fill('20');
+      await pS.locator('#foto-hectareas').press('Tab');
+      await pS.selectOption('#foto-camara', 'propia');
+      assert.ok(await pS.locator('#foto-p-focal').isVisible());
+      assert.deepEqual(await pS.evaluate(() => { const f = JSON.parse(localStorage.getItem('drone-forecast:ajustes')).foto; return [f.hectareas, f.camara]; }), [20, 'propia']);
+      // El simulador: en el ordenador, el mapa y los mandos, uno al lado del otro.
+      await pS.locator('#foto [data-accion="simulador-sol"]').click();
+      const [mS, dS] = [await pS.locator('#sol-mapa').boundingBox(), await pS.locator('.sol-panel').boundingBox()];
+      assert.ok(mS.width > 800 && mS.height > 500 && dS.x >= mS.x + mS.width, `mapa grande y mandos a la derecha: ${JSON.stringify([mS, dS])}`);
+      await pS.locator('#sol-fecha').fill('2026-06-21');
+      await pS.locator('#sol-momentos button', { hasText: 'Sol más alto' }).click();
+      assert.match(await pS.textContent('#sol-datos'), /73,\d°/, 'mediodía de junio en Madrid');
+      assert.match(await pS.textContent('#sol-datos'), /hacia el norte/);
+      const sombraS = () => pS.locator('.s-sombra').evaluate((l) => Math.hypot(l.x2.baseVal.value - l.x1.baseVal.value, l.y2.baseVal.value - l.y1.baseVal.value));
+      const corta = await sombraS();
+      assert.ok((await pS.locator('.mapa-sol').boundingBox()).width > 800, 'el dibujo del sol llena el mapa');
+      await pS.locator('#sol-fecha').fill('2026-12-21');
+      assert.ok((await sombraS()) > corta * 4, 'en diciembre, a la misma hora, la sombra es mucho más larga');
+      const antesS = await pS.textContent('#sol-reloj');
+      await pS.locator('#sol-marcha').click();
+      await pS.waitForFunction((a) => document.querySelector('#sol-reloj').textContent !== a, antesS);
+      await pS.locator('#sol-marcha', { hasText: 'Parar' }).click();
+      await pS.setViewportSize({ width: 360, height: 780 });
+      assert.ok(await pS.evaluate(() => { const d = document.querySelector('#dlg-sol'); return d.scrollWidth <= d.clientWidth + 1; }), 'en el móvil no se desborda');
+      await pS.locator('#dlg-sol button[value="cerrar"]').click();
+      assert.ok(await pS.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'la tarjeta de fotogrametría cabe a 360 px');
+    } finally {
+      await ctxS.close();
+    }
+  }
+
   // ---------- Versión nueva de verdad ----------
   // Se instala una versión, se «publica» otra y se vuelve a abrir. Con los dos
   // instaladores: el de módulo no se enteraba nunca (arreglado en 0.64.1).

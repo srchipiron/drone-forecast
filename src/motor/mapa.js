@@ -14,6 +14,11 @@ export function aTesela(lat, lon, z) {
   return { x: ((lon + 180) / 360) * n, y: ((1 - Math.log(Math.tan(la) + 1 / Math.cos(la)) / Math.PI) / 2) * n };
 }
 
+/** Metros por píxel a una latitud: la circunferencia de la Tierra (40.075 km) entre los píxeles del zoom. */
+export function metrosPorPixel(lat, z) {
+  return (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (TAM * 2 ** z);
+}
+
 /** El punto de unas coordenadas de tesela; la longitud vuelve a [-180, 180). */
 export function aLatLon(x, y, z) {
   const n = 2 ** z;

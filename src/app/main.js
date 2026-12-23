@@ -20,6 +20,7 @@ import { MAXIMO_TRABAJOS, TIPOS_TRABAJO, combinarPrevisiones, crearTrabajo, orga
 import { MAX_PUNTOS, centroDe, leerTraza, limpiarPuntos, longitudKm, puntosTiempo, zoomParaVer } from '../motor/traza.js';
 import { leerFicheroTraza } from './ficheros.js';
 import { crearRutasUI } from './rutas.js';
+import { crearSolUI } from './sol.js';
 import { fmtHora as hora, fmtViento } from '../motor/unidades.js';
 import { umbralesViento } from '../motor/veredicto.js';
 import { RACHA_NO, RACHA_PRECAUCION, VIENTO_NO, VIENTO_PRECAUCION } from '../motor/moto.js';
@@ -360,6 +361,14 @@ function aplicarUso() {
 }
 
 const rutasUI = crearRutasUI({ esc, ajustes: () => estado.ajustes });
+const solUI = crearSolUI({
+  esc,
+  flecha,
+  ajustes: () => estado.ajustes,
+  cambiarFoto: (c) => cambiarAjustes({ foto: { ...estado.ajustes.foto, ...c } }),
+  lugar: () => estado.lugar,
+  prevision,
+});
 
 // ---------- Pintar ----------
 
@@ -553,7 +562,9 @@ function pintarAhora(p) {
       <li class="fila sol">${icono('amanecer')}<span>Amanecer · ocaso</span>
         <strong>${esc(hora(hoy?.sol.salida, p.zona))} · ${esc(hora(hoy?.sol.puesta, p.zona))}</strong></li>
       ${moto ? '' : `<li class="fila sol">${icono('sol')}<span>Hora dorada</span>
-        <strong>${esc(hora(hoy?.sol.doradaTarde, p.zona))}</strong></li>`}
+        <strong>${esc(hora(hoy?.sol.doradaTarde, p.zona))}</strong></li>
+      <li class="fila sol">${icono('sol')}<span>Sol y sombras</span>
+        <strong><button type="button" class="enlace" data-accion="simulador-sol">Simulador ›</button></strong></li>`}
     </ul>
     <div class="acciones acciones-ahora">
       ${moto ? '' : `<button type="button" data-accion="volado" data-ms="${h.ms}">He volado</button>`}
@@ -1231,6 +1242,7 @@ function pintarTodo() {
   pintarDias(p);
   pintarDiasDrones(p);
   pintarHoras(p);
+  solUI.pintarTarjeta(p, estado.dia, p && estado.dia ? etiquetaDia(estado.dia, p.dias.findIndex((d) => d.clave === estado.dia)) : '');
   pintarChecklist();
   pintarVistas();
   pintarDiario();
@@ -3101,6 +3113,7 @@ function enlazar() {
   $('#moto-velocidad').addEventListener('change', (e) => cambiarAjustes({ moto: { velocidad: Number(e.target.value) } }));
   rutasUI.enlazar();
   $('#aj-pantalla').addEventListener('change', (e) => almacen.guardarPantalla(ponerPantalla(e.target.value)));
+  solUI.enlazar();
   const numero = (id, clave) => $(id).addEventListener('change', (e) => cambiarAjustes({ [clave]: Number(e.target.value) }));
   numero('#aj-margen', 'margenViento');
   numero('#aj-sats', 'minSats');

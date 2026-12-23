@@ -4,7 +4,7 @@
 // app no tiene dependencias) y sin estilos en línea en el HTML: las
 // posiciones van por CSSOM (el.style), que la CSP sí deja.
 
-import { TAM, ZOOM_MAX, ZOOM_MIN, aTesela, centroTrasZoom, pasosRueda, cajaVisible, puntoEnPixel, rutaAnillos, teselasVisibles } from '../motor/mapa.js';
+import { TAM, ZOOM_MAX, ZOOM_MIN, aLatLon, aTesela, metrosPorPixel, centroTrasZoom, pasosRueda, cajaVisible, puntoEnPixel, rutaAnillos, teselasVisibles } from '../motor/mapa.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -16,8 +16,10 @@ export const URL_TESELAS = 'https://tile.openstreetmap.org';
  *   alVer?: (v: {caja: object, zoom: number}) => void}} op
  *   alVer: cuando la vista se queda quieta (al abrir, tras arrastrar o
  *   acercar), con el rectángulo que se ve: quien lo usa decide qué pedir.
+ *   alPintar: en cada pintado, para dibujar encima algo propio (el simulador
+ *   de sol): {ancho, alto, aPixel(lat, lon), metrosPorPixel}.
  */
-export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }) {
+export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {}, alPintar = null }) {
   caja.innerHTML = `<div class="mapa-teselas"></div><svg class="mapa-nubes" aria-hidden="true"></svg><svg class="mapa-zonas" aria-hidden="true"></svg><svg class="mapa-flechas" aria-hidden="true"></svg><svg class="mapa-ruta" aria-hidden="true"></svg><div class="mapa-marca" hidden></div>
     <div class="mapa-zoom"><button type="button" data-zoom="1" aria-label="Acercar">+</button><button type="button" data-zoom="-1" aria-label="Alejar">−</button></div>
     <p class="mapa-credito">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a></p>`;
@@ -66,6 +68,13 @@ export function crearMapa(caja, { lat, lon, z = 12, alMarcar, alVer = () => {} }
     pintarCeldas(ancho, alto);
     pintarFlechas(ancho, alto);
     pintarRuta(ancho, alto);
+    if (alPintar) {
+      const enPixel = (la, lo) => {
+        const t = aTesela(la, lo, zoom);
+        return [(t.x - c.x) * TAM + ancho / 2, (t.y - c.y) * TAM + alto / 2];
+      };
+      alPintar({ ancho, alto, aPixel: enPixel, metrosPorPixel: metrosPorPixel(aLatLon(c.x, c.y, zoom).lat, zoom) });
+    }
     marca.hidden = !marcado;
     if (marcado) {
       const m = aTesela(marcado.lat, marcado.lon, zoom);

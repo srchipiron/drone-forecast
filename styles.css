@@ -1037,6 +1037,86 @@ dialog h3 { font-family: var(--letra); font-size: 1.1rem; font-weight: 700; marg
 
 .nota-vuelo textarea { width: 100%; color: var(--texto); background: var(--tarjeta-2); border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.6rem; }
 
+/* ── Fotogrametría y simulador de sol ────────────────────────────── */
+#foto p { margin: 0.3rem 0; }
+
+#foto h2 { justify-content: flex-start; gap: 0.35rem; }
+
+#foto-dia { text-transform: capitalize; }
+
+.foto-mejor strong { font-family: var(--letra); font-size: 1.5rem; line-height: 1.15; font-weight: 700; }
+
+.foto-mejor.ok { color: var(--ok); }
+
+.foto-mejor.precaucion { color: var(--precaucion); }
+
+.foto-mejor.no { color: var(--no); }
+
+.foto-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0.7rem; margin: 0.7rem 0; align-items: end; }
+
+.foto-campos label:not(.casilla) { display: grid; gap: 0.3rem; font-size: 0.85rem; color: var(--suave); }
+
+.foto-campos input:not([type="checkbox"]), .foto-campos select { color: var(--texto); width: 100%; min-width: 0; min-height: 44px; }
+
+.foto-datos { margin: 0.4rem 0; }
+
+.foto-datos div { display: flex; justify-content: space-between; align-items: baseline; gap: 0.8rem; padding: 0.4rem 0; border-top: 1px solid var(--separador); }
+
+.foto-datos div:first-child { border-top: 0; }
+
+.foto-datos dt { color: var(--suave); font-size: 0.9rem; }
+
+.foto-datos dd { margin: 0; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+
+.foto-aviso { color: var(--precaucion); font-weight: 650; }
+
+.tabla-sol tbody tr { cursor: default; }
+
+.tabla-sol tbody th { font-family: var(--letra); font-size: 1.05rem; }
+
+.sol-mapa { height: 46vh; min-height: 260px; }
+
+.sol-reloj { font-family: var(--letra); font-size: 2.6rem; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; margin: 0.8rem 0 0.2rem; }
+
+#sol-hora { width: 100%; height: 44px; margin: 0; accent-color: var(--acento); }
+
+.sol-momentos { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; }
+
+.sol-momentos button { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; padding: 0 0.7rem; background: var(--tarjeta-2); border-color: transparent; font-variant-numeric: tabular-nums; font-size: 0.9rem; }
+
+.sol-momentos span { font-weight: 500; color: var(--suave); }
+
+/* Encima de las teselas, siempre claras: colores fijos, con borde blanco. */
+.mapa-sol { position: absolute; left: 0; top: 0; width: 100%; height: 100%; stroke: none; pointer-events: none; overflow: hidden; }
+
+.mapa-sol .s-horizonte { fill: rgba(255, 255, 255, 0.35); stroke: #0b1220; stroke-width: 1.5; }
+
+.mapa-sol .s-anillo { fill: none; stroke: #0b1220; stroke-opacity: 0.25; }
+
+.mapa-sol path { fill: none; stroke-linejoin: round; }
+
+.mapa-sol .s-extremo { stroke: #5b6475; stroke-width: 1.5; stroke-dasharray: 4 4; }
+
+.mapa-sol .s-camino { stroke: #c45f00; stroke-width: 4; }
+
+.mapa-sol .s-hora { fill: #ffffff; stroke: #c45f00; stroke-width: 2; }
+
+.mapa-sol .s-salida { stroke: #c45f00; stroke-width: 1.5; stroke-opacity: 0.8; }
+
+.mapa-sol .s-rayo { stroke: #f0a000; stroke-width: 3; }
+
+.mapa-sol .s-sombra { stroke: #0b1220; stroke-width: 10; stroke-opacity: 0.6; }
+
+.mapa-sol .s-sol { fill: #ffc400; stroke: #7a4a00; stroke-width: 2; }
+
+.mapa-sol .s-punto { fill: #0b1220; stroke: #ffffff; stroke-width: 2; }
+
+.mapa-sol text { fill: #0b1220; paint-order: stroke; stroke: #ffffff; stroke-width: 3.5px; text-anchor: middle; font-weight: 700; }
+
+.mapa-sol .s-texto { font-size: 12px; }
+
+.mapa-sol .s-cardinal { font-size: 15px; }
+
 /* ── Trabajos ────────────────────────────────────────────────────── */
 .of-mapa { height: 240px; }
 
@@ -1317,6 +1397,11 @@ dialog h3 { font-family: var(--letra); font-size: 1.1rem; font-weight: 700; marg
      con ratón se marca mejor el sitio viendo más. */
   #dlg-trabajo, #dlg-ruta { width: min(820px, calc(100vw - 48px)); }
   .mapa-trabajo { height: 440px; }
+  /* El simulador, a pantalla casi entera: el mapa y, al lado, los mandos. */
+  #dlg-sol { width: min(1360px, calc(100vw - 48px)); }
+  .sol-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 1.25rem; align-items: start; }
+  .sol-mapa { height: calc(88vh - 7rem); }
+  .sol-panel .sol-reloj { margin-top: 0.6rem; }
   .cabecera { padding-left: calc(96px + 12px); }
   .pestanas {
     inset: 0 auto 0 0;

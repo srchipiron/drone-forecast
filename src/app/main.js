@@ -3359,7 +3359,8 @@ function tic() {
 // Versión nueva: el instalador nuevo toma el control en cuanto se instala
 // (skipWaiting + clients.claim), pero la página abierta sigue siendo la vieja
 // hasta recargarla. Si ya había un instalador (no es la primera vez), se
-// avisa con un botón en vez de recargar a mitad de algo. Y al volver a la app
+// avisa con un botón en vez de recargar a mitad de algo; pero recién abierta y
+// sin haber tocado nada no hay nada que perder: se recarga sola. Y al volver a la app
 // se pregunta si hay versión nueva (como mucho cada media hora): una app
 // instalada que nunca se cierra si no, no se entera.
 let ultimaComprobacion = 0;
@@ -3367,9 +3368,16 @@ let ultimaComprobacion = 0;
 function vigilarVersionNueva() {
   if (!('serviceWorker' in navigator)) return;
   const habiaControlador = Boolean(navigator.serviceWorker.controller);
+  let tocada = false;
+  for (const t of ['pointerdown', 'keydown', 'wheel', 'touchstart']) addEventListener(t, () => (tocada = true), { once: true, passive: true, capture: true });
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (habiaControlador) $('#actualizar').hidden = false;
+    if (!habiaControlador) return;
+    if (!tocada) return location.reload();
+    $('#estado-version').textContent = '';
+    $('#actualizar').hidden = false;
   });
+  $('#btn-buscar-version').hidden = false;
+  $('#btn-buscar-version').addEventListener('click', buscarVersion);
   $('#btn-actualizar').addEventListener('click', () => location.reload());
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible' || Date.now() - ultimaComprobacion < REFRESCO) return;
@@ -3379,6 +3387,26 @@ function vigilarVersionNueva() {
       .then((r) => r?.update())
       .catch(() => {});
   });
+}
+
+// A mano, desde Ajustes: pregunta ya si hay versión nueva y dice qué ha pasado.
+async function buscarVersion() {
+  const decir = (t) => ($('#estado-version').textContent = t);
+  if (!$('#actualizar').hidden) return location.reload();
+  decir('Buscando…');
+  try {
+    const r = await navigator.serviceWorker.getRegistration();
+    if (!r) return decir('La app aún no se ha guardado en este navegador: recarga la página para tener la última.');
+    await r.update();
+    const nuevo = r.installing ?? r.waiting;
+    if (!nuevo) return decir(`Tienes la última: v${VERSION}.`);
+    decir('Hay una versión nueva: descargándola…');
+    nuevo.addEventListener('statechange', () => {
+      if (nuevo.state === 'redundant') decir('No se pudo descargar entera. Prueba otra vez con mejor cobertura.');
+    });
+  } catch {
+    decir('No se pudo comprobar: ¿hay cobertura?');
+  }
 }
 
 // Pantalla: la del móvil, clara, oscura o «al sol». Va en <html data-theme>,
@@ -3413,7 +3441,9 @@ async function arrancar() {
   // en el resto, sw.js como siempre.
   if ('serviceWorker' in navigator)
     navigator.serviceWorker
-      .register(CON_AVISO ? 'sw-modulo.js' : 'sw.js', CON_AVISO ? { type: 'module' } : undefined)
+      // updateViaCache: lo que importa el instalador, siempre de la red (Pages
+      // lo deja 10 min en la caché del navegador).
+      .register(CON_AVISO ? 'sw-modulo.js' : 'sw.js', { updateViaCache: 'none', ...(CON_AVISO ? { type: 'module' } : {}) })
       .then(() => comprobarAviso())
       .then(() => sincronizarAviso())
       .catch((e) => {

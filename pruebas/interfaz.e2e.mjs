@@ -55,14 +55,20 @@ function meteo() {
 const gnss = { actualizado: new Date(ahora).toISOString(), satelites: Array.from({ length: 24 }, (_, k) => ({ nombre: `GPS-${k}`, constelacion: 'GPS', epoca: ahora, n: 2.00563, e: 0.005, i: 55, raan: (k % 6) * 60, argp: 0, M: Math.floor(k / 6) * 90 + (k % 6) * 15 })) };
 
 let gnssVacio = false;
+// Para probar una actualización: la misma app, servida con otro número de versión.
+let versionServida = null;
+const VERSION_REAL = JSON.parse(await readFile(join(raiz, 'package.json'), 'utf8')).version;
 const srv = createServer(async (req, res) => {
   const p = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^\/+/, '');
   if (p === 'data/gnss.json') return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(gnssVacio ? { satelites: [] } : gnss));
   try {
     // Como GitHub Pages: una carpeta sirve su index.html.
     const f = !p || p.endsWith('/') ? `${p}index.html` : p;
-    const cuerpo = await readFile(join(raiz, f));
-    res.writeHead(200, { 'content-type': TIPOS[extname(f)] ?? 'application/octet-stream' }).end(cuerpo);
+    let cuerpo = await readFile(join(raiz, f));
+    const conVersion = versionServida && ['sw.js', 'sw-modulo.js', 'src/version.js'].includes(f);
+    if (conVersion) cuerpo = cuerpo.toString().replaceAll(VERSION_REAL, versionServida);
+    // Los 10 min de caché de GitHub Pages: parte de lo que hay que sortear.
+    res.writeHead(200, { 'content-type': TIPOS[extname(f)] ?? 'application/octet-stream', ...(versionServida ? { 'cache-control': 'max-age=600' } : {}) }).end(cuerpo);
   } catch {
     res.writeHead(404).end();
   }
@@ -1831,8 +1837,48 @@ try {
   // Versión nueva: con un instalador ya al mando, el relevo saca el aviso con su botón.
   assert.ok(await p6.locator('#actualizar').isHidden());
   assert.ok(await p6.evaluate(() => Boolean(navigator.serviceWorker.controller)), 'la página ya la controla el instalador');
+  await p6.locator('h2').first().click();
   await p6.evaluate(() => navigator.serviceWorker.dispatchEvent(new Event('controllerchange')));
   await p6.locator('#actualizar').filter({ hasText: 'Hay una versión nueva' }).waitFor();
+
+  // ---------- Versión nueva de verdad ----------
+  // Se instala una versión, se «publica» otra y se vuelve a abrir. Con los dos
+  // instaladores: el de módulo no se enteraba nunca (arreglado en 0.64.1).
+  for (const modulo of [true, false]) {
+    const cual = modulo ? 'sw-modulo.js' : 'sw.js';
+    const ctxV = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES' });
+    await ctxV.route('https://**', (x) => x.abort());
+    if (!modulo) await ctxV.addInitScript(() => delete ServiceWorkerRegistration.prototype.periodicSync);
+    const abrir = async () => {
+      const p = await ctxV.newPage();
+      p.on('pageerror', (e) => errores.push(e.message));
+      await p.goto(url);
+      return p;
+    };
+    try {
+      versionServida = '0.0.1';
+      let pV = await abrir();
+      assert.match(await pV.evaluate(async () => (await navigator.serviceWorker.ready).active.scriptURL), new RegExp(`/${cual.replace('.', '\\.')}$`));
+      await pV.waitForFunction(() => navigator.serviceWorker.controller);
+      assert.match(await pV.textContent('#version'), /0\.0\.1/);
+      await pV.close();
+      // Sin tocar nada, se recarga sola en la nueva.
+      versionServida = '0.0.2';
+      pV = await abrir();
+      await pV.waitForFunction(() => /0\.0\.2/.test(document.querySelector('#version')?.textContent), null, { timeout: 15000 });
+      // Si ya se está usando, no: se busca a mano y sale el botón.
+      await pV.locator('#pestana-ajustes').click();
+      await pV.locator('#btn-buscar-version').click();
+      await pV.locator('#estado-version').filter({ hasText: 'Tienes la última: v0.0.2' }).waitFor();
+      versionServida = '0.0.3';
+      await pV.locator('#btn-buscar-version').click();
+      await pV.locator('#btn-actualizar').click({ timeout: 15000 });
+      await pV.waitForFunction(() => /0\.0\.3/.test(document.querySelector('#version')?.textContent), null, { timeout: 15000 });
+    } finally {
+      versionServida = null;
+      await ctxV.close();
+    }
+  }
 
   // ---------- Modo moto ----------
   {

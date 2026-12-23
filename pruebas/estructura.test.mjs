@@ -42,7 +42,9 @@ test('solo almacen.js toca localStorage y Cache Storage', () => {
 
 test('el instalador con aviso lleva dentro el de siempre', () => {
   const m = leer('sw-modulo.js');
-  assert.match(m, /^import '\.\/sw\.js';$/m, 'sw-modulo.js tiene que importar sw.js');
+  // Con la versión: es lo único que Chrome compara para saber si hay otra nueva.
+  const { version } = JSON.parse(leer('package.json'));
+  assert.ok(m.includes(`\nimport './sw.js?v=${version}';\n`), `sw-modulo.js tiene que importar sw.js?v=${version}`);
   for (const [, ruta] of m.matchAll(/from '\.\/([^']+)'/g)) assert.ok(existsSync(ruta), `${ruta} no existe`);
 });
 

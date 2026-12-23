@@ -35,6 +35,16 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.64.1 · 23-12-2026
+
+- **La app se actualiza de verdad en Chrome.** Se quedaba en la versión con la
+  que se instaló, sin avisar de que había otra. Esta versión desbloquea
+  también las que estaban atascadas: basta con abrirla.
+- **Si hay versión nueva al abrir y aún no has tocado nada, entra sola.** Si ya
+  la estás usando, sale el botón de siempre.
+- **Botón «Buscar versión nueva»** en Ajustes → Sobre los datos: dice si tienes
+  la última o la descarga.
+
 ## 0.64.0 · 22-12-2026
 
 Lavado de cara.

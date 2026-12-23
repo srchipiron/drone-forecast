@@ -35,6 +35,21 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.65.0 · 23-12-2026
+
+- **Simulador de sol.** Sobre el mapa, el recorrido del sol y la sombra a
+  escala de lo que quieras. Mueve la hora, cambia la fecha, toca otro punto o
+  pulsa «Ver el día». En el ordenador ocupa casi toda la pantalla. Está en
+  «Sol y sombras», debajo del veredicto.
+- **Fotogrametría: la mejor hora para evitar sombras** de cada día, entre las
+  que se puede volar, con la altura del sol, el azimut y cuánto mide y hacia
+  dónde cae la sombra hora a hora.
+- **Reflejos:** si hay agua, cristal, placas o invernaderos, márcalo y evita las
+  horas en que el sol se refleja dentro de la foto.
+- **Plan de vuelo:** GSD, distancia entre líneas, cada cuánto disparar, número
+  de fotos, tiempo y velocidad de obturación, con las cámaras de los drones de
+  mapeo de DJI o la tuya.
+
 ## 0.64.1 · 23-12-2026
 
 - **La app se actualiza de verdad en Chrome.** Se quedaba en la versión con la

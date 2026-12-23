@@ -3,6 +3,7 @@
 // lleva. Con la previsión, elige los mejores días dentro del permiso:
 // seguidos si el trabajo no se puede partir; sueltos (martes y jueves) si sí.
 
+import { partesLocales } from './unidades.js';
 import { MODOS } from './misiones.js';
 import { limpiarPuntos } from './traza.js';
 import { aunSirve, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
@@ -95,16 +96,7 @@ export function trabajosValidos(lista) {
     .slice(0, MAXIMO_TRABAJOS);
 }
 
-const formatos = new Map();
-export function partesLocales(ms, zona) {
-  let f = formatos.get(zona);
-  if (!f) {
-    f = new Intl.DateTimeFormat('en-CA', { timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' });
-    formatos.set(zona, f);
-  }
-  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-  return { clave: `${p.year}-${p.month}-${p.day}`, hora: Number(p.hour) };
-}
+export { partesLocales };
 
 /**
  * Un día del permiso: el primer tramo de `horasJornada` horas seguidas dentro

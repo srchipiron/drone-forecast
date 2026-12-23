@@ -5,21 +5,23 @@
 // fotovoltaica): son orientativos y se pueden discutir con el cliente.
 
 import { escalonMax, escalonMin, factor } from './factores.js';
+import { NUBES_DIFUSA, SOL_BIEN, SOL_MINIMO, sombra } from './fotogrametria.js';
 import { describirPanel } from './irradiancia.js';
 import { fmtViento } from './unidades.js';
 
 const KMH = 3.6;
 
 function fotogrametria(h) {
-  const cubierto = Number.isFinite(h.nubes) && h.nubes >= 85;
+  const cubierto = Number.isFinite(h.nubes) && h.nubes >= NUBES_DIFUSA;
   let estado;
   let detalle;
   if (cubierto && h.solElev >= 5) {
     estado = 'ok';
     detalle = 'Cielo cubierto uniforme: luz sin sombras';
   } else {
-    estado = escalonMin(h.solElev, 25, 15);
+    estado = escalonMin(h.solElev, SOL_BIEN, SOL_MINIMO);
     detalle = estado === 'ok' ? 'Sol alto: sombras cortas' : 'Sol bajo: sombras largas en el modelo';
+    if (h.solElev > 0) detalle += ` (${sombra(1, h.solElev, 0).largo.toFixed(1).replace('.', ',')} m por cada metro de altura)`;
   }
   const nubes = Number.isFinite(h.nubes)
     ? h.nubes <= 20 || h.nubes >= 85

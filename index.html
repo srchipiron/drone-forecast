@@ -57,6 +57,8 @@
   <link rel="modulepreload" href="src/motor/trabajos.js">
   <link rel="modulepreload" href="src/motor/traza.js">
   <link rel="modulepreload" href="src/motor/unidades.js">
+  <link rel="modulepreload" href="src/motor/fotogrametria.js">
+  <link rel="modulepreload" href="src/app/sol.js">
   <link rel="modulepreload" href="src/motor/ventanas.js">
   <link rel="modulepreload" href="src/motor/veredicto.js">
   <link rel="modulepreload" href="src/motor/viento.js">
@@ -115,6 +117,32 @@
       <section id="dias" class="dias" aria-label="Mejor ventana de cada día"></section>
       <section id="dias-drones" class="tarjeta dias-drones" aria-labelledby="titulo-dias-drones" hidden data-solo="dron"></section>
       <section id="horas" class="tarjeta horas"></section>
+      <section id="foto" class="tarjeta" aria-labelledby="titulo-foto" hidden data-solo="dron">
+        <h2 id="titulo-foto">Sol y sombras · <span id="foto-dia"></span></h2>
+        <div id="foto-resumen"></div>
+        <div class="foto-campos">
+          <label>Altura de lo que da sombra (m)<input id="foto-objeto" type="number" min="0.5" max="300" step="0.5" inputmode="decimal"></label>
+          <label class="casilla"><input id="foto-reflejos" type="checkbox"> Hay agua, cristal, placas o invernaderos: evitar reflejos</label>
+        </div>
+        <div class="acciones"><button type="button" data-accion="simulador-sol">Abrir el simulador de sol</button></div>
+        <details class="mas-sol" open><summary>Sol y sombra de cada hora</summary><div id="foto-horas" class="tabla-horas-marco"></div></details>
+        <details class="mas-cuentas"><summary>Plan de vuelo: GSD, líneas y fotos</summary>
+          <div class="foto-campos">
+            <label>Cámara<select id="foto-camara"></select></label>
+            <label>Superficie (ha)<input id="foto-hectareas" type="number" min="0.01" max="5000" step="any" inputmode="decimal"></label>
+            <label>Solape frontal (%)<input id="foto-frontal" type="number" min="30" max="95" inputmode="numeric"></label>
+            <label>Solape lateral (%)<input id="foto-lateral" type="number" min="20" max="95" inputmode="numeric"></label>
+            <label>Velocidad (m/s)<input id="foto-velocidad" type="number" min="0.5" max="25" step="0.5" inputmode="decimal"></label>
+          </div>
+          <div id="foto-propia" class="foto-campos" hidden>
+            <label>Ancho del sensor (mm)<input id="foto-p-sensor" type="number" min="1" max="100" step="any" inputmode="decimal"></label>
+            <label>Focal real, no la equivalente (mm)<input id="foto-p-focal" type="number" min="1" max="300" step="any" inputmode="decimal"></label>
+            <label>Ancho de la foto (px)<input id="foto-p-ancho" type="number" min="500" max="20000" inputmode="numeric"></label>
+            <label>Alto de la foto (px)<input id="foto-p-alto" type="number" min="500" max="20000" inputmode="numeric"></label>
+          </div>
+          <div id="foto-cuentas"></div>
+        </details>
+      </section>
       <section id="zonas" class="tarjeta zonas-uas" aria-labelledby="titulo-zonas" hidden data-solo="dron"></section>
       <section id="checklist" class="tarjeta checklist" hidden data-solo="dron"></section>
       </div>
@@ -487,6 +515,28 @@
       <button class="icono" value="cerrar" aria-label="Cerrar">✕</button>
     </form>
     <div id="novedades-cuerpo" class="novedades"><p class="nota">Cargando…</p></div>
+  </dialog>
+
+  <dialog id="dlg-sol" aria-labelledby="titulo-sol">
+    <form method="dialog" class="dlg-cabecera">
+      <h2 id="titulo-sol">Simulador de sol</h2>
+      <button class="icono" value="cerrar" aria-label="Cerrar">✕</button>
+    </form>
+    <div class="sol-cuerpo">
+      <div id="sol-mapa" class="mapa sol-mapa" role="application" aria-label="Mapa con el recorrido del sol y la sombra: toca para mover el punto"></div>
+      <div class="sol-panel">
+        <p id="sol-reloj" class="sol-reloj"></p>
+        <input id="sol-hora" type="range" min="0" max="1439" step="1" aria-label="Hora del día">
+        <div class="acciones"><button id="sol-marcha" type="button" aria-pressed="false">Ver el día</button></div>
+        <dl id="sol-datos" class="foto-datos"></dl>
+        <div id="sol-momentos" class="sol-momentos"></div>
+        <div class="foto-campos">
+          <label>Fecha<input id="sol-fecha" type="date" required></label>
+          <label>Altura del objeto (m)<input id="sol-objeto" type="number" min="0.5" max="300" step="0.5" inputmode="decimal"></label>
+        </div>
+        <p class="nota">Toca el mapa para mover el punto. La sombra va a escala del mapa. El círculo es el horizonte y su centro, el sol en la vertical; a rayas, el recorrido del 21 de junio y el del 21 de diciembre. Cuenta con terreno llano: montes y edificios de alrededor pueden tapar el sol antes.</p>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="dlg-privacidad" aria-labelledby="titulo-privacidad">

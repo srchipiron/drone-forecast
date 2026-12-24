@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
 import { crearTrabajo } from '../src/motor/trabajos.js';
-import { JORNADA_MAX, MONTAJE, ajustesAgenda, duracionTexto, fijarTrabajo, horaReloj, horasViaje, icsAgenda, msDeHora, recorridoDia, textoAgenda, organizarAgenda, planesDeAgenda } from '../src/motor/agenda.js';
+import { festivo, festivosSaltados, JORNADA_MAX, MONTAJE, ajustesAgenda, duracionTexto, fijarTrabajo, horaReloj, horasViaje, icsAgenda, msDeHora, recorridoDia, textoAgenda, organizarAgenda, planesDeAgenda } from '../src/motor/agenda.js';
 import { AHORA, LUGAR, constelacionSintetica, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
 
 // La previsión sintética: del 21 al 27-06-2026 (Madrid); AHORA, el 21 a las
@@ -137,7 +137,7 @@ test('agenda: más allá de la previsión, días provisionales que no se apuntan
 });
 
 test('agenda: los ajustes que no valen se cambian por los de siempre', () => {
-  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30, salidaOficina: 2 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX, laborables: [1, 2, 3, 4, 5], salidaOficina: 8, fijados: {} });
+  assert.deepEqual(ajustesAgenda({ base: { lat: 'x' }, desde: 'ayer', jornadaMax: 30, salidaOficina: 2 }), { base: null, desde: null, hasta: null, jornadaMax: JORNADA_MAX, laborables: [1, 2, 3, 4, 5], festivos: false, salidaOficina: 8, fijados: {} });
   assert.deepEqual(ajustesAgenda({ laborables: [6, 1, 1, 9, 'x', 2.5] }).laborables, [1, 6], 'días de la semana válidos, sin repetir');
   assert.equal(ajustesAgenda({ salidaOficina: '7.6' }).salidaOficina, 7.5, 'en cuartos de hora');
   assert.deepEqual(ajustesAgenda({ base: { nombre: 'Casa', lat: 1, lon: 2 }, desde: '2026-06-22', jornadaMax: '10' }).jornadaMax, 10);
@@ -234,4 +234,21 @@ test('agenda: en fotogrametría, a la hora de menos sombra; en lo demás, cuanto
   const p = foto();
   const dos = organizarAgenda([trabajo('puerto', { tipo: 'fotogrametria', horasJornada: 3 }), trabajo('nijar', { tipo: 'fotogrametria', horasJornada: 2 })].map((t) => ({ trabajo: t, p })), { base: SITIOS.base }, AHORA);
   assert.equal(dos.dias.length, 1, 'esperar al sol no parte la jornada en dos días');
+});
+
+test('agenda: los festivos nacionales no se trabajan, salvo que se diga o se fije', () => {
+  assert.equal(festivo('2026-12-25'), 'Navidad');
+  assert.equal(festivo('2026-12-24'), null);
+  // Viernes Santo, por la Pascua de cada año.
+  for (const c of ['2024-03-29', '2025-04-18', '2026-04-03', '2027-03-26', '2030-04-19', '2038-04-23']) assert.equal(festivo(c), 'Viernes Santo', c);
+  assert.equal(festivo('2026-04-02'), null, 'el Jueves Santo depende de la comunidad');
+  const navidad = trabajo('puerto', { desde: '2026-12-25', hasta: '2026-12-28' });
+  const ver = (aj = {}) => agenda([[navidad]], aj);
+  assert.deepEqual(ver().dias.map((d) => d.clave), ['2026-12-28'], 'ni Navidad ni el finde: el lunes');
+  assert.deepEqual(ver({ festivos: true }).dias.map((d) => d.clave), ['2026-12-25']);
+  assert.deepEqual(ver({ fijados: { [navidad.id]: ['2026-12-25'] } }).dias.map((d) => d.clave), ['2026-12-25'], 'fijado, va igual');
+  assert.equal(agenda([[trabajo('puerto', { desde: '2026-12-25', hasta: '2026-12-25' })]]).sinSitio[0].porQue, 'sin-laborables');
+  assert.deepEqual(festivosSaltados({ desde: '2026-12-24', hasta: '2027-01-08' }).map((f) => f.nombre), ['Navidad', 'Año Nuevo', 'Reyes']);
+  assert.deepEqual(festivosSaltados({ desde: '2026-12-24', hasta: '2027-01-08', festivos: true }), []);
+  assert.deepEqual(festivosSaltados({ desde: '2026-08-14', hasta: '2026-08-16' }), [], 'en sábado no se trabajaba igual');
 });

@@ -151,6 +151,21 @@ const estado = {
   dibujo: [],
 };
 
+// En el ordenador caben dos columnas y todo abierto; en el móvil, lo primero que
+// se busca tras el veredicto es cuándo se puede volar, y va justo debajo.
+const ancha = window.matchMedia('(min-width: 1024px)');
+function colocar() {
+  const [izquierda, derecha] = [$('.col-ahora'), $('.col-dias')];
+  if (ancha.matches) {
+    derecha.prepend($('#dias'));
+    izquierda.append($('#zonas'), $('#checklist'));
+  } else {
+    $('#ahora').after($('#dias'));
+    derecha.append($('#zonas'), $('#checklist'));
+  }
+  $('.mas-sol').open = ancha.matches;
+}
+
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 }
@@ -450,13 +465,20 @@ function flecha(grados) {
 // Las condiciones: primero lo que no está en verde (lo peor arriba), que es
 // lo que hay que leer; lo que está en verde, plegado debajo con su cuenta.
 const ORDEN_FACTOR = { no: 0, precaucion: 1, 'sin-dato': 2, ok: 3 };
+// De qué modelos sale el viento interesa una vez, no en cada vistazo: plegado.
+function detalleCondicion(f) {
+  const m = f.id === 'viento' ? f.detalle.match(/^([^(]+) \((media de [^)]*)\)$/) : null;
+  if (!m) return `<span class="c-detalle">${esc(f.detalle)}</span>`;
+  return `<span class="c-detalle">${esc(m[1])}</span><details class="c-detalle c-origen"${plegable('origen-viento')}><summary>De dónde sale el dato</summary>${esc(m[2][0].toUpperCase() + m[2].slice(1))}.</details>`;
+}
+
 function filaCondicion(f, h) {
   return `<li class="condicion ${f.estado}" data-factor="${esc(f.id)}">
         ${icono(ICONO_FACTOR[f.id] ?? 'mision')}
         <span class="c-nombre">${esc(f.nombre)}</span>
         <span class="c-valor">${f.id === 'viento' ? flecha(h.dirAlt) : ''}${esc(f.valor)}</span>
         <span class="c-marca" aria-hidden="true">${SIMBOLO[f.estado]}</span><span class="visualmente-oculto">${ESTADOS[f.estado].corto}</span>
-        ${f.detalle && (f.estado !== 'ok' || f.id === 'observado') ? `<span class="c-detalle">${esc(f.detalle)}</span>` : ''}
+        ${f.detalle && (f.estado !== 'ok' || f.id === 'observado') ? detalleCondicion(f) : ''}
       </li>`;
 }
 
@@ -544,6 +566,9 @@ function pintarAhora(p) {
   const malos = h.factores.filter((f) => f.estado === h.estado && h.estado !== 'ok');
   const moto = p.ajustes.uso === 'moto';
   const razon = h.estado === 'ok' ? (moto ? 'Todo en verde para rodar.' : 'Todo en verde para tu dron.') : malos.map((f) => `${f.nombre}: ${f.valor}`).join(' · ');
+  // Con muchos motivos, en el cartel solo los nombres: los números están justo
+  // debajo. El lector de pantalla oye la razón entera.
+  const corta = malos.length > 2 ? listaY(malos.map((f, i) => (i ? f.nombre.toLowerCase() : f.nombre))) : razon;
   const hoy = p.dias[0];
   el.className = `tarjeta veredicto ${h.estado}`;
   el.innerHTML = `
@@ -551,7 +576,7 @@ function pintarAhora(p) {
       <span class="simbolo" aria-hidden="true">${SIMBOLO[h.estado]}</span>
       <div>
         <p class="grande">${ESTADOS[h.estado].texto}</p>
-        <p class="razon">${esc(razon)}</p>
+        <p class="razon">${esc(corta)}</p>
         <p class="cuando">${p.actual ? 'Ahora' : 'Próxima hora'} · ${esc(hora(h.ms, p.zona))} · ${moto ? `en moto a ${esc(p.ajustes.moto.velocidad)} km/h` : `${esc(p.dron.nombre)} a ${esc(p.ajustes.altitud)} m`}</p>
         ${lineaCielo(h)}
       </div>
@@ -565,16 +590,14 @@ function pintarAhora(p) {
       ${moto ? '' : filaZonas(p)}
       <li class="fila sol">${icono('amanecer')}<span>Amanecer · ocaso</span>
         <strong>${esc(hora(hoy?.sol.salida, p.zona))} · ${esc(hora(hoy?.sol.puesta, p.zona))}</strong></li>
-      ${moto ? '' : `<li class="fila sol">${icono('sol')}<span>Hora dorada</span>
-        <strong>${esc(hora(hoy?.sol.doradaTarde, p.zona))}</strong></li>
-      <li class="fila sol">${icono('sol')}<span>Sol y sombras</span>
-        <strong><button type="button" class="enlace" data-accion="simulador-sol">Simulador ›</button></strong></li>`}
+      ${moto ? '' : `<li class="fila sol">${icono('sol')}<span>Hora dorada, ${esc(hora(hoy?.sol.doradaTarde, p.zona))}</span>
+        <strong><button type="button" class="enlace" data-accion="simulador-sol">Sol y sombras ›</button></strong></li>`}
     </ul>
     <div class="acciones acciones-ahora">
       ${moto ? '' : `<button type="button" data-accion="volado" data-ms="${h.ms}">He volado</button>`}
       <button type="button" data-accion="compartir">Compartir</button>
       ${moto ? '<button type="button" data-accion="ir-rutas">Planear una ruta</button>' : '<button type="button" data-accion="planificar">Planificar vuelo</button>'}
-      ${!moto && p.ajustes.modo === 'profesional' ? '<button type="button" data-accion="informe">Informe para el cliente</button>' : ''}
+      ${!moto && p.ajustes.modo === 'profesional' ? '<button type="button" data-accion="informe" aria-label="Informe para el cliente">Informe</button>' : ''}
     </div>`;
   // El lector de pantalla solo oye el veredicto cuando cambia, no cada minuto.
   const anuncio = `${h.ms}-${h.estado}`;
@@ -931,6 +954,25 @@ function filaHora(h, p, abierta, ventana) {
   return `${fila}<tr class="fila-detalle"><td colspan="${columnas().length + 2}"><div class="detalle-hora ${h.estado}">${lineaCielo(h, true)}${bloquePerfil(h, p)}${listaCondiciones(h)}</div></td></tr>`;
 }
 
+// De noche, sin permiso para volar, todo son filas rojas: 3 seguidas o más van
+// en una sola, que se abre. La hora en curso y la que se está mirando, nunca.
+function filasHoras(horas, p, abierta, dia) {
+  const deNoche = (h) => h.estado === 'no' && h !== abierta && !(Date.now() >= h.ms && Date.now() < h.ms + 3600000) && h.factores.some((f) => f.id === 'luz' && f.estado === 'no');
+  let html = '';
+  for (let i = 0; i < horas.length; ) {
+    let j = i;
+    while (j < horas.length && deNoche(horas[j])) j++;
+    if (j - i < 3 || estado.nocheAbierta) {
+      const fin = Math.max(j, i + 1);
+      for (; i < fin; i++) html += filaHora(horas[i], p, abierta, dia.ventana);
+      continue;
+    }
+    html += `<tr class="fila-noche"><td colspan="${columnas().length + 2}"><button type="button" data-accion="ver-noche">Noche, ${esc(hora(horas[i].ms, p.zona))}–${esc(hora(horas[j - 1].ms + 3600000, p.zona))} · ver</button></td></tr>`;
+    i = j;
+  }
+  return html;
+}
+
 function pintarHoras(p) {
   const el = $('#horas');
   const dia = p?.dias.find((d) => d.clave === estado.dia);
@@ -954,12 +996,12 @@ function pintarHoras(p) {
     <div class="tabla-horas-marco">
       <table class="tabla-horas">
         <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${columnas().map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
-        <tbody>${horas.map((h) => filaHora(h, p, abierta, dia.ventana)).join('')}</tbody>
+        <tbody>${filasHoras(horas, p, abierta, dia)}</tbody>
       </table>
     </div>
     <p class="nota pista-horas">Toca una hora para ver el detalle. En gris, las horas sin luz${dia.ventana ? '; con raya a la izquierda, la mejor ventana' : ''}.</p>
     ${bloqueAltura(horas, p, abierta)}
-    ${svgNubes(dia, p) ? `<details class="mas-nubes"${plegable('mas-nubes', true)}><summary>Nubes del día: bajas, medias y altas</summary>${svgNubes(dia, p)}</details>` : ''}
+    ${svgNubes(dia, p) ? `<details class="mas-nubes"${plegable('mas-nubes', ancha.matches)}><summary>Nubes del día: bajas, medias y altas</summary>${svgNubes(dia, p)}</details>` : ''}
     <details class="mas-grafica"${plegable('mas-grafica')}><summary>Gráfica del viento del día</summary>${svgGrafica(dia, p)}</details>`;
 }
 
@@ -1127,7 +1169,6 @@ function pintarAviso(p) {
   if (estado.error) avisos.push(estado.error);
   if (estado.desdeCache || (estado.sinRefrescar && estado.meteo && estado.descargado)) avisos.push(`Enseñando la previsión guardada ${hace(estado.descargado)}.`);
   if (estado.afinando) avisos.push('Comparando con los demás modelos: el veredicto puede afinarse en unos segundos.');
-  if (p && !p.satelitesDisponibles && !enMoto()) avisos.push('Sin órbitas de satélites recientes: el recuento GNSS no está disponible.');
   el.hidden = !avisos.length;
   el.innerHTML = avisos.map((a) => `<p>${esc(a)}</p>`).join('');
 }
@@ -1766,6 +1807,7 @@ function pintarTrabajos() {
       </li>`;
     })
     .join('');
+  $('#trabajos-ayuda').hidden = lista.length > 0;
   if (!lista.length) $('#lista-trabajos').innerHTML = '<li class="nota sin-trabajos">Aún no tienes trabajos.</li>';
   pintarAgenda(lista, pps);
 }
@@ -1812,6 +1854,9 @@ function opcionesBase(a) {
 function pintarAgenda(lista, pps) {
   const a = agendaGuardada();
   const lista0 = !lista.length;
+  // Sin trabajos no hay nada que organizar: que se vea solo cómo añadir uno.
+  $('#agenda').hidden = lista0;
+  $('#agenda-ayuda').hidden = agendaLista(a) && !estado.agendaEditando;
   const editar = estado.agendaEditando || !agendaLista(a);
   const form = $('#form-agenda');
   const habia = !form.hidden;
@@ -1992,7 +2037,7 @@ function pintarOficina() {
   $('#oficina-actual').textContent = `${textoOficina(a)}.`;
   // El mapa, con la oficina marcada (o en el lugar de la previsión, para
   // ponerla tocando). Solo con la vista a la vista: oculto no tiene tamaño.
-  if (estado.vista !== 'ajustes' || $('#oficina').hidden) return;
+  if (estado.vista !== 'ajustes' || $('#oficina').hidden || !$('#of-detalles').open) return;
   const centro = a.base ?? estado.lugar;
   if (!centro) return;
   if (!mapaOficina) {
@@ -3186,7 +3231,12 @@ function enlazar() {
     else if (b.dataset.accion === 'agenda-compartir') compartirAgenda(b);
     else if (b.dataset.accion === 'oficina-gps') oficinaPorGps(b);
     else if (b.dataset.fijarTrabajo) fijarEnAgenda(b.dataset.fijarTrabajo, b.dataset.fijar === '1');
-    else if (b.dataset.accion === 'ir-oficina') (cambiarVista('ajustes'), $('#oficina').scrollIntoView({ block: 'start' }), $('#of-lugar').focus());
+    else if (b.dataset.accion === 'ver-noche') {
+      estado.nocheAbierta = true;
+      pintarHoras(prevision());
+      $('#horas tr.noche button')?.focus();
+    }
+    else if (b.dataset.accion === 'ir-oficina') (cambiarVista('ajustes'), ($('#of-detalles').open = true), $('#oficina').scrollIntoView({ block: 'start' }), $('#of-lugar').focus());
     else if (b.dataset.accion === 'agenda-calendario') agendaAlCalendario();
     else if (b.dataset.agendaMapa) {
       estado.agendaMapa = estado.agendaMapa === b.dataset.agendaMapa ? null : b.dataset.agendaMapa;
@@ -3479,6 +3529,11 @@ async function arrancar() {
       });
   vigilarVersionNueva();
   aplicarUso();
+  colocar();
+  // Al girar la tableta o estrechar la ventana, cada bloque a su sitio.
+  ancha.addEventListener('change', colocar);
+  // El mapa de la oficina se crea al abrir su bloque: cerrado no tiene tamaño.
+  $('#of-detalles').addEventListener('toggle', () => $('#of-detalles').open && pintarOficina());
   enlazar();
   pintar();
   pintarGuardada();

@@ -126,7 +126,7 @@
           <label class="casilla"><input id="foto-reflejos" type="checkbox"> Hay agua, cristal, placas o invernaderos: evitar reflejos</label>
         </div>
         <div class="acciones"><button type="button" data-accion="simulador-sol">Abrir el simulador de sol</button></div>
-        <details class="mas-sol" open><summary>Sol y sombra de cada hora</summary><div id="foto-horas" class="tabla-horas-marco"></div></details>
+        <details class="mas-sol"><summary>Sol y sombra de cada hora</summary><div id="foto-horas" class="tabla-horas-marco"></div></details>
         <details class="mas-cuentas"><summary>Plan de vuelo: GSD, líneas y fotos</summary>
           <div class="foto-campos">
             <label>Cámara<select id="foto-camara"></select></label>
@@ -153,7 +153,7 @@
     <div id="vista-trabajos" class="vista" role="tabpanel" aria-labelledby="pestana-trabajos" hidden>
       <section id="agenda" class="tarjeta agenda" aria-labelledby="titulo-agenda">
         <h2 id="titulo-agenda">Agenda</h2>
-        <p class="nota">Todos tus trabajos juntos, día a día: los que están cerca, el mismo día si hay buen tiempo y da tiempo; los lejanos, en su día. Con el coche, el montaje y los mejores días dentro de los permisos.</p>
+        <p id="agenda-ayuda" class="nota">Todos tus trabajos juntos, día a día: los que están cerca, el mismo día si hay buen tiempo y da tiempo; los lejanos, en su día. Con el coche, el montaje y los mejores días dentro de los permisos.</p>
         <div id="agenda-resumen"></div>
         <form id="form-agenda" class="form-agenda" novalidate hidden>
           <fieldset>
@@ -172,7 +172,7 @@
       </section>
       <section id="trabajos" class="tarjeta" aria-labelledby="titulo-trabajos">
         <h2 id="titulo-trabajos">Trabajos</h2>
-        <p class="nota">Pon el lugar, las fechas del permiso, el horario y cuántas jornadas lleva: la app elige los mejores días según la previsión y los vuelve a mirar cada vez que la abres.</p>
+        <p id="trabajos-ayuda" class="nota">Pon el lugar, las fechas del permiso, el horario y cuántas jornadas lleva: la app elige los mejores días según la previsión y los vuelve a mirar cada vez que la abres.</p>
         <ul id="lista-trabajos" class="lista-trabajos"></ul>
         <p id="anuncio-trabajos" class="nota" aria-live="polite"></p>
         <div class="acciones"><button type="button" data-accion="nuevo-trabajo">Nuevo trabajo</button></div>
@@ -269,6 +269,7 @@
         <h2 id="titulo-oficina">Oficina</h2>
         <p class="nota">De dónde salís cada día a los trabajos y a qué hora. La agenda cuenta desde aquí el coche, ida y vuelta, y la jornada.</p>
         <p id="oficina-actual" class="oficina-actual" aria-live="polite"></p>
+        <details id="of-detalles"><summary>Cambiar la oficina y la jornada</summary>
         <div class="rejilla-ajustes">
           <label>Nombre<input id="of-nombre" type="text" maxlength="60" placeholder="Oficina" autocomplete="off"></label>
           <label>Ponerla en<select id="of-lugar"></select></label>
@@ -289,6 +290,7 @@
           <label class="casilla"><input type="checkbox" value="0"> Domingo</label>
         </fieldset>
         <p class="nota">Por defecto, de lunes a viernes, salida a las 8 y 9 h de jornada (la máxima ordinaria del Estatuto de los Trabajadores). El coche se estima por la distancia: 1,3 veces la línea recta, a una media de unos 50 km/h en trayectos cortos a casi 95 en autovía, más diez minutos para aparcar; y media hora de montaje en cada sitio.</p>
+        </details>
       </section>
 
       <section id="copia" class="tarjeta" aria-labelledby="titulo-copia">

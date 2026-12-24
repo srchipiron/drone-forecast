@@ -35,6 +35,19 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.68.0 · 24-12-2026
+
+- **En el móvil, los días suben:** van justo después de la tarjeta de ahora,
+  antes que el dron y la misión. La pantalla entera es más corta.
+- **La noche, recogida en una línea** en la tabla de horas, si no tienes
+  permitido volar de noche. Tócala para verla.
+- **El veredicto, más corto:** con muchos motivos solo dice cuáles son; los
+  números están debajo. De qué modelos sale el viento, plegado.
+- **En el ordenador, sin hueco a la izquierda:** las zonas de ENAIRE y la lista
+  de antes de despegar van debajo del veredicto.
+- **Trabajos y Ajustes, más despejados:** la agenda sale cuando ya hay algún
+  trabajo, y los datos de la oficina se abren al tocarlos.
+
 ## 0.67.0 · 24-12-2026
 
 - **Alturas reales en el simulador de sol, sin poner nada a mano.** Cada

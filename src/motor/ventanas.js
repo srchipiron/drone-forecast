@@ -11,7 +11,7 @@ export const aunSirve = (ahora) => (h) => h.ms + 3600000 - QUEDA_MINIMO > ahora;
 // Por encima de 45° la sombra ya es más corta que el objeto, y con el gran
 // angular de mapeo el reflejo del sol empieza a entrar en la foto (48° con la
 // M3E): más alto ya no mejora nada.
-const SOL_SOBRA = 45;
+export const SOL_SOBRA = 45;
 
 /**
  * De varios tramos posibles del mismo día, el mejor: el que tiene menos avisos

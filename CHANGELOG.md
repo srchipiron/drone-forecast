@@ -35,6 +35,15 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.69.0 · 24-12-2026
+
+- **La agenda elige la mejor hora, no la primera:** en fotogrametría espera a
+  que suba el sol si la sombra se acorta lo bastante para que compense, y dice
+  a cuántos grados estará. En el resto de trabajos, si hay avisos en ámbar,
+  busca la hora con menos. El día que le toca a cada trabajo no cambia.
+- **«Pocas horas» ahora dice cuántas:** si un trabajo no cabe en un día, verás
+  «Solo 2 h», para saber si te compensa partir la jornada.
+
 ## 0.68.0 · 24-12-2026
 
 - **En el móvil, los días suben:** van justo después de la tarjeta de ahora,

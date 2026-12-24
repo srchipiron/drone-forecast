@@ -6,11 +6,12 @@
 //
 // Cada trabajo da tantas «jornadas» como pide; las que no se pueden partir
 // van en días seguidos. Cada día se recorre en el orden que menos alarga la
-// jornada, y cada vuelo, en la primera franja verde que cabe (o ámbar si no
-// hay verde que quepa).
+// jornada, y cada vuelo, en verde si cabe (si no, en ámbar) y a la mejor hora
+// de ese día: con menos avisos y, en fotogrametría, con el sol más alto.
 
 import { distanciaKm } from './traza.js';
 import { esFecha, fechasEntre, partesLocales } from './trabajos.js';
+import { SOL_SOBRA } from './ventanas.js';
 import { doblar, escIcs, fechaIcs } from './planificado.js';
 
 // Nueve horas: la jornada ordinaria máxima del Estatuto de los Trabajadores
@@ -99,7 +100,7 @@ function horasDelDia(t, p, clave, ahora) {
       const { hora } = partesLocales(h.ms, p.zona);
       if (hora < t.horaInicio || hora >= t.horaFin || h.ms < ahora) continue;
       const motivos = h.estado === 'precaucion' ? h.factores.filter((f) => f.estado === 'precaucion').map((f) => f.nombre) : [];
-      porHora.set(hora, { estado: h.estado, ms: h.ms, motivos });
+      porHora.set(hora, { estado: h.estado, ms: h.ms, motivos, sol: h.factores.some((f) => f.id === 'luz-foto') && Number.isFinite(h.solElev) ? h.solElev : null });
     }
     return { provisional: false, porHora };
   }
@@ -112,28 +113,61 @@ function horasDelDia(t, p, clave, ahora) {
 // (llegar a las 12:10 y volar a las 12:15, no a las 13): la previsión es
 // por horas, así que cada hora que la franja toca tiene que valer.
 const CUARTO = 0.25;
+// Esperar una hora más tiene que valer la pena: que la sombra se acorte al
+// menos una décima de la altura del objeto (1 m en un edificio de 10). Si no,
+// cuanto antes se acabe, mejor. Un aviso en ámbar menos vale de sobra la espera.
+const ESPERA = 0.1;
+// Con el sol más bajo que esto no se mapea, y la sombra se dispara: tope.
+const SOL_MINIMO = 5;
+
+// Lo malo de un vuelo a esa hora: los avisos de media por hora y, en
+// fotogrametría, lo que mide la sombra por cada metro de altura.
+function penaFranja(u, dia, s) {
+  const { porHora } = u.horas.get(dia);
+  const horas = [];
+  for (let i = Math.floor(s); i < Math.ceil(s + u.trabajo.horasJornada - 1e-9); i++) horas.push(porHora.get(i));
+  const avisos = horas.reduce((a, x) => a + x.motivos.length, 0) / horas.length;
+  const soles = horas.map((x) => x.sol).filter(Number.isFinite);
+  const sol = soles.length ? Math.max(SOL_MINIMO, Math.min(SOL_SOBRA, ...soles)) : null;
+  return avisos + (sol === null ? 0 : 1 / Math.tan((sol * Math.PI) / 180));
+}
+
 // modo: 'verde', 'volable' o 'cualquiera' (un día fijado: se va igual).
-function franja(u, dia, desde, modo) {
+// Con `mejor`, la de menos pena (contando la espera) en vez de la primera.
+function franja(u, dia, desde, modo, mejor = false) {
   const h = u.horas.get(dia);
   const n = u.trabajo.horasJornada;
+  let elegida = null;
   for (let s = Math.max(Math.ceil(desde / CUARTO - 1e-9) * CUARTO, u.trabajo.horaInicio); s + n <= u.trabajo.horaFin + 1e-9; s += CUARTO) {
     let vale = true;
     for (let i = Math.floor(s); i < Math.ceil(s + n - 1e-9) && vale; i++) {
       const x = h.porHora.get(i);
       vale = Boolean(x) && (modo === 'verde' ? x.estado === 'ok' || x.estado === 'sin-prevision' : modo === 'volable' ? VOLABLE.has(x.estado) : true);
     }
-    if (vale) return s;
+    if (!vale) continue;
+    if (!mejor) return s;
+    const pena = penaFranja(u, dia, s) + ESPERA * s;
+    if (!elegida || pena < elegida.pena - 1e-9) elegida = { s, pena };
   }
-  return null;
+  return elegida?.s ?? null;
 }
 
 /**
  * Un día con estas jornadas en este orden: cada una en su franja (probando la
- * primera verde y la primera volable), y la que menos cuesta.
+ * primera y la mejor, en verde y en lo volable), y la que menos cuesta. Entre
+ * las que cuestan lo mismo, la de mejores horas.
  * @returns {{coste: number, paradas: object[], salida: number, vuelta: number, conduccion: number, km: number} | null}
  */
+// Primero lo que cuesta el día; a igual coste, la calidad de las horas. La
+// calidad no entra en el coste: así no cambia qué día le toca a cada trabajo.
+const mejorDia = (a, b) => !b || a.fijo < b.fijo - 1e-9 || (a.fijo < b.fijo + 1e-9 && a.pena < b.pena - 1e-9);
+// A igualdad entre días, el que podría acabar antes.
+const conCoste = (r, vuelta) => r && { ...r, vueltaMin: vuelta, coste: r.fijo + vuelta * 1e-4 };
+const vueltaDe = (a, b) => (!b || a.fijo < b.fijo - 1e-9 ? a.vueltaMin : a.fijo < b.fijo + 1e-9 ? Math.min(a.vueltaMin, b.vueltaMin) : b.vueltaMin);
+
 function recorrer(orden, dia, base, jornadaMax, salidaMin) {
   let mejor = null;
+  let vueltaMin = null;
   const paradas = [];
   const paso = (i, t, pos) => {
     if (i === orden.length) {
@@ -153,9 +187,11 @@ function recorrer(orden, dia, base, jornadaMax, salidaMin) {
       const prov = paradas.filter((x) => x.estado === 'sin-prevision').length;
       // Un día fijado con mal tiempo se va igual (cuesta como dos ámbar).
       const malo = paradas.filter((x) => x.estado === 'no').length;
-      // A igualdad, el día que acaba antes.
-      const coste = COSTE.dia + conduccion + COSTE.ambar * (ambar + 2 * malo) + COSTE.provisional * prov + vuelta * 1e-4;
-      if (!mejor || coste < mejor.coste) mejor = { coste, paradas: paradas.map((x) => ({ ...x })), salida, vuelta, empieza, conduccion, km };
+      const fijo = COSTE.dia + conduccion + COSTE.ambar * (ambar + 2 * malo) + COSTE.provisional * prov;
+      const pena = paradas.reduce((s, x) => s + penaFranja(x.u, dia, x.inicio), 0) + ESPERA * vuelta;
+      const este = { fijo, pena, vueltaMin: vuelta };
+      vueltaMin = vueltaDe(este, mejor && { ...mejor, vueltaMin });
+      if (mejorDia(este, mejor)) mejor = { fijo, pena, paradas: paradas.map((x) => ({ ...x })), salida, vuelta, empieza, conduccion, km };
       return;
     }
     const u = orden[i];
@@ -166,15 +202,15 @@ function recorrer(orden, dia, base, jornadaMax, salidaMin) {
     const desdes = [i === 0 ? salidaMin + viaje + MONTAJE : t + viaje + MONTAJE];
     const vistas = new Set();
     const modos = u.fijado ? ['verde', 'volable', 'cualquiera'] : ['verde', 'volable'];
-    for (const [desde, modo] of desdes.flatMap((d) => modos.map((m) => [d, m]))) {
-      const k = franja(u, dia, desde, modo);
+    for (const [desde, modo, mejorHora] of desdes.flatMap((d) => modos.flatMap((m) => [[d, m, false], [d, m, true]]))) {
+      const k = franja(u, dia, desde, modo, mejorHora);
       if (k === null || vistas.has(k)) continue;
       vistas.add(k);
       const n = u.trabajo.horasJornada;
       const horas = [];
       for (let j = Math.floor(k); j < Math.ceil(k + n - 1e-9); j++) horas.push(u.horas.get(dia).porHora.get(j));
       const estado = horas.some((x) => !VOLABLE.has(x.estado)) ? 'no' : horas.some((x) => x.estado === 'precaucion') ? 'precaucion' : horas.some((x) => x.estado === 'sin-prevision') ? 'sin-prevision' : 'ok';
-      paradas.push({ u, inicio: k, fin: k + n, ms: horas[0].ms === null ? null : horas[0].ms + (k - Math.floor(k)) * 3600000, msHora: horas[0].ms, horasTocadas: horas.length, estado, motivos: [...new Set(horas.flatMap((x) => x.motivos))], viaje, km });
+      paradas.push({ u, inicio: k, fin: k + n, ms: horas[0].ms === null ? null : horas[0].ms + (k - Math.floor(k)) * 3600000, msHora: horas[0].ms, horasTocadas: horas.length, estado, motivos: [...new Set(horas.flatMap((x) => x.motivos))], sol: horas.every((x) => Number.isFinite(x.sol)) ? Math.min(...horas.map((x) => x.sol)) : null, viaje, km });
       paso(i + 1, k + n, u.lugar);
       paradas.pop();
     }
@@ -182,7 +218,7 @@ function recorrer(orden, dia, base, jornadaMax, salidaMin) {
   // La primera parada sale de la base (o empieza allí si no hay base).
   const salir = (i, t, pos) => (i === 0 && base ? paso(0, t, base) : paso(i, t, pos));
   salir(0, 0, null);
-  return mejor;
+  return conCoste(mejor, vueltaMin);
 }
 
 function permutaciones(xs) {
@@ -279,10 +315,14 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
     if (memo.has(clave)) return memo.get(clave);
     const ordenes = us.length <= MAX_PERMUTAR ? permutaciones(us) : [vecinoCercano(us, base)];
     let mejor = null;
+    let vueltaMin = null;
     for (const o of ordenes) {
       const r = recorrer(o, dia, base, jornadaMax, Math.max(...o.map((u) => salidaDe(u, dia))));
-      if (r && (!mejor || r.coste < mejor.coste)) mejor = r;
+      if (!r) continue;
+      vueltaMin = vueltaDe(r, mejor && { ...mejor, vueltaMin });
+      if (mejorDia(r, mejor)) mejor = r;
     }
+    mejor = conCoste(mejor, vueltaMin);
     memo.set(clave, mejor);
     return mejor;
   }
@@ -380,6 +420,8 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
         estado: x.estado,
         fijado: Boolean(x.u.fijado),
         motivos: x.motivos,
+        // En fotogrametría, el sol más bajo del vuelo (grados).
+        sol: x.sol,
         viaje: x.viaje,
         km: x.km,
       })),

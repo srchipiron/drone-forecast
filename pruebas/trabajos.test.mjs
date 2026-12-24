@@ -75,7 +75,7 @@ test('trabajo: el horario manda (viento por la mañana no estropea un trabajo de
   // Con un hueco de viento a mitad de la franja no caben 4 h seguidas.
   const hueco = prev((k) => (dia(k) === 2 && horaDe(k) === 11 ? 20 : 2));
   const d = valorarDia(hueco.dias.find((x) => x.clave === '2026-06-23'), trabajo({ horasJornada: 4, horaInicio: 9, horaFin: 14 }), hueco.zona, AHORA);
-  assert.deepEqual([d.estado, d.porQue], ['no', 'pocas horas']);
+  assert.deepEqual([d.estado, d.porQue], ['no', 'solo 2 h'], 'cuántas seguidas hay, no «pocas»');
   // Si a la previsión le falta una hora, el tramo no salta por encima del hueco.
   const d23 = p.dias.find((x) => x.clave === '2026-06-23');
   const sinLas11 = { ...d23, horas: d23.horas.filter((h) => horaLocal(h.ms) !== 11) };

@@ -215,3 +215,23 @@ test('agenda: un día fijado (hablado con el cliente) no se mueve, aunque empeor
   assert.deepEqual(fijarTrabajo(f, libre, puerto.id, false).fijados, {});
   assert.deepEqual(ajustesAgenda({ fijados: { x: ['malo', '2026-06-22', '2026-06-22'], y: 'no' } }).fijados, { x: ['2026-06-22'] });
 });
+
+test('agenda: en fotogrametría, a la hora de menos sombra; en lo demás, cuanto antes', () => {
+  const foto = (viento = calma) => construirPrevision({ meteo: leerPrevision(respuestaOpenMeteo({ viento, racha: (k) => viento(k) * 1.4 })), kp: [], satelites: sats, lugar: LUGAR, ajustes: { modo: 'profesional', mision: 'fotogrametria' }, ahora: AHORA });
+  const una = (tipo, p, cambios = {}) => organizarAgenda([{ trabajo: trabajo('puerto', { tipo, horaInicio: 8, horaFin: 20, ...cambios }), p }], { base: SITIOS.base }, AHORA).dias[0];
+  const normal = una('general', prev(calma)).paradas[0];
+  const orto = una('fotogrametria', foto());
+  assert.equal(orto.clave, '2026-06-22', 'el mismo día: solo cambia la hora');
+  assert.ok(normal.inicio < 9.5, `lo demás, al llegar: ${normal.inicio}`);
+  assert.equal(normal.sol, null);
+  const x = orto.paradas[0];
+  assert.ok(x.inicio > normal.inicio, `espera a que suba el sol: ${x.inicio}`);
+  assert.ok(x.sol >= 35, `sol a ${x.sol}`);
+  // No espera al sol más alto del día por nada: cada hora tiene que acortar
+  // la sombra una décima de la altura.
+  assert.ok(x.inicio <= 12.01, `sin perder la mañana: ${x.inicio}`);
+  // Dos ortos el mismo día: los dos caben, aunque la primera no tenga la mejor hora.
+  const p = foto();
+  const dos = organizarAgenda([trabajo('puerto', { tipo: 'fotogrametria', horasJornada: 3 }), trabajo('nijar', { tipo: 'fotogrametria', horasJornada: 2 })].map((t) => ({ trabajo: t, p })), { base: SITIOS.base }, AHORA);
+  assert.equal(dos.dias.length, 1, 'esperar al sol no parte la jornada en dos días');
+});

@@ -127,8 +127,14 @@ export function valorarDia(dia, trabajo, zona, ahora = Date.now(), ocupado = [])
   if (!tramo && ocupado.length && buscar(volable, false)) return { clave: dia.clave, estado: 'no', porQue: 'otro trabajo' };
   if (!tramo) {
     // Quedan horas pero no seguidas: si alguna se puede volar, lo dice.
-    const sueltas = futuras.some((h) => h.estado === 'ok' || h.estado === 'precaucion');
-    return { clave: dia.clave, estado: 'no', porQue: (sueltas ? 'pocas horas' : porQueNo(futuras)) ?? 'pocas horas' };
+    // cuántas seguidas hay, que con eso a veces basta partir la jornada.
+    let seguidas = 0;
+    let racha = 0;
+    futuras.forEach((h, i) => {
+      racha = volable(h.estado) ? (i && h.ms === futuras[i - 1].ms + HORA ? racha + 1 : 1) : 0;
+      seguidas = Math.max(seguidas, racha);
+    });
+    return { clave: dia.clave, estado: 'no', porQue: (seguidas ? `solo ${seguidas} h` : porQueNo(futuras)) ?? 'pocas horas' };
   }
   const estado = verde ? 'ok' : 'precaucion';
   const motivos = verde ? [] : [...new Set(tramo.flatMap((h) => h.factores.filter((f) => f.estado === 'precaucion').map((f) => f.nombre)))];

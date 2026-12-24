@@ -582,6 +582,13 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   // Mañana trae el día entero.
   await page.locator('#dias .dia').nth(1).click();
+  // En el móvil, los días van justo debajo del veredicto.
+  assert.equal(await page.evaluate(() => document.querySelector('#ahora').nextElementSibling.id), 'dias');
+  // La noche, en una línea por tramo hasta que se pide.
+  assert.ok(await page.locator('#horas tr.hora').count() < 20, 'la noche, plegada');
+  assert.match(await page.locator('#horas .fila-noche').first().textContent(), /^Noche, 00:00–0\d:00 · ver$/);
+  await page.locator('#horas [data-accion="ver-noche"]').first().click();
+  assert.equal(await page.locator('#horas .fila-noche').count(), 0);
   assert.ok(await page.locator('#horas tr.hora').count() >= 23, 'horas de mañana');
   // Cambiar de día deslizando el dedo (detectado por la app, no por el
   // desplazamiento del navegador) o con las flechas ‹ ›.
@@ -972,6 +979,7 @@ try {
   assert.equal(await page.inputValue('#of-jornada'), '9');
   // Sin oficina, el mapa está en el lugar de la previsión y el nombre, apagado.
   await page.locator('#of-mapa .mapa-zoom').waitFor();
+  assert.ok((await page.locator('#of-mapa').boundingBox()).height > 100, 'el mapa se crea con su tamaño');
   assert.equal(await page.locator('#of-mapa .ruta-punto').count(), 0);
   assert.ok(await page.isDisabled('#of-nombre'));
   await page.selectOption('#of-lugar', 'lugar');
@@ -1663,6 +1671,7 @@ try {
     assert.ok(horas.x > ahora.x + ahora.width, 'la tabla de horas, a la derecha del veredicto');
     assert.ok(horas.y < ahora.y + ahora.height, 'y a la vez en pantalla');
     assert.ok(horas.y < 900, 'la semana entera cabe encima de la tabla');
+    assert.equal(await pE.locator('.col-ahora > #zonas, .col-ahora > #checklist').count(), 2, 'zonas y lista de antes de despegar, bajo el veredicto');
     // Las barras de todos los días, a la misma escala: empiezan y acaban igual.
     const barras = await pE.locator('#dias .d-barra').evaluateAll((bs) => bs.map((b) => [b.children.length, Math.round(b.getBoundingClientRect().x), Math.round(b.getBoundingClientRect().width)].join()));
     assert.equal(new Set(barras).size, 1, `24 celdas y el mismo ancho: ${barras}`);

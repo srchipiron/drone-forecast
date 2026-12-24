@@ -2,7 +2,7 @@
 // La cáscara se sirve de caché; data/*.json, red primero. Las APIs de fuera
 // (Open-Meteo, NOAA) no se tocan aquí: su respaldo es la caché de almacen.js.
 
-const VERSION = '0.67.0';
+const VERSION = '0.68.0';
 const CACHE = `drone-forecast-${VERSION}`;
 const CASCARA = [
   './',

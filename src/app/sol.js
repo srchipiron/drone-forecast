@@ -3,10 +3,12 @@
 // cuentas están en src/motor/fotogrametria.js; aquí solo se pinta.
 
 import { posicionSol, tipoLuz } from '../motor/astro.js';
+import { MARGEN_EDIFICIOS, RADIO_EDIFICIOS, alturaDe, barrido, enMetros, enSombra, metrosEntre, solDirecto, vectorSombra } from '../motor/edificios.js';
 import { CAMARAS, SOL_BIEN, camaraDe, inicioDia, luzDelDia, planFoto, recorridoSol, solDelDia, sombra } from '../motor/fotogrametria.js';
 import { esFecha } from '../motor/trabajos.js';
 import { fmtHora, partesLocales, puntoCardinal } from '../motor/unidades.js';
 import { aunSirve } from '../motor/ventanas.js';
+import { cargarEdificios } from './datos.js';
 import { crearMapa } from './mapa.js';
 
 const $ = (s) => document.querySelector(s);
@@ -111,6 +113,11 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
   let vista = null;
   // Lo que solo cambia con el día o el sitio: recorridos y horas del sol.
   let delDia = null;
+  // Los edificios de Catastro: {centro, lista} y cómo va la petición.
+  let edificios = null;
+  let pidiendo = null;
+  let lienzo = null;
+  let directo = { clave: '', valor: null };
 
   const zona = () => prevision()?.zona ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const instante = () => delDia.inicio + minuto * MINUTO;
@@ -120,6 +127,57 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
     const de = (f) => recorridoSol(inicioDia(f, zona()), punto.lat, punto.lon);
     const ano = fecha.slice(0, 4);
     delDia = { inicio, camino: de(fecha), verano: de(`${ano}-06-21`), invierno: de(`${ano}-12-21`), sol: solDelDia(inicio, punto.lat, punto.lon) };
+  }
+
+  const conEdificios = () => ajustes().foto.edificios && edificios !== null && metrosEntre(edificios.centro, punto) <= MARGEN_EDIFICIOS;
+
+  function decirEdificios(texto = '') {
+    const { foto } = ajustes();
+    $('#sol-edificios').checked = foto.edificios;
+    $('#sol-planta-caja').hidden = !foto.edificios;
+    if ($('#sol-planta') !== document.activeElement) $('#sol-planta').value = foto.planta;
+    $('#sol-edificios-estado').textContent = texto;
+  }
+
+  // Pide los edificios si están activados y los que hay no sirven para este punto.
+  async function mirarEdificios() {
+    if (!ajustes().foto.edificios) {
+      pidiendo?.abort();
+      pidiendo = null;
+      return decirEdificios('Descarga de 1 a 3 MB en ciudad. Puede tardar medio minuto.');
+    }
+    if (conEdificios() && !pidiendo) return decirEdificios(resumenEdificios());
+    pidiendo?.abort();
+    const mio = (pidiendo = new AbortController());
+    const centro = { ...punto };
+    decirEdificios('Pidiendo los edificios a Catastro… puede tardar medio minuto.');
+    let texto;
+    try {
+      const lista = await cargarEdificios(centro, mio.signal);
+      if (pidiendo !== mio) return;
+      edificios = { centro, lista };
+      texto = resumenEdificios();
+    } catch (e) {
+      if (pidiendo !== mio) return;
+      const red = e instanceof TypeError || e?.name === 'TimeoutError';
+      texto = `No han llegado los edificios (${red ? 'sin cobertura o Catastro no contesta' : e.message}). Desmarca y vuelve a marcar la casilla para probar otra vez.`;
+    }
+    pidiendo = null;
+    decirEdificios(texto);
+    pintarSol();
+  }
+
+  const resumenEdificios = () =>
+    edificios.lista.length
+      ? `Dibujados los de ${RADIO_EDIFICIOS} m a la redonda (${num(edificios.lista.length)} volúmenes).`
+      : `Catastro no tiene edificios a ${RADIO_EDIFICIOS} m a la redonda. Los del País Vasco y Navarra no están: llevan su propio catastro.`;
+
+  // El sol directo del punto en todo el día: solo se rehace si cambia algo.
+  function solDelPunto() {
+    const { planta } = ajustes().foto;
+    const clave = [punto.lat, punto.lon, delDia.inicio, planta, edificios.centro.lat, edificios.centro.lon].join();
+    if (directo.clave !== clave) directo = { clave, valor: { ...solDirecto(edificios.lista, punto, delDia.inicio, planta), locales: enMetros(edificios.lista, punto) } };
+    return directo.valor;
   }
 
   function abrir() {
@@ -143,6 +201,7 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
           punto = { lat: p.lat, lon: p.lon };
           calcularDia();
           pintarSol();
+          mirarEdificios();
         },
         alPintar: (v) => {
           vista = v;
@@ -152,9 +211,13 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
       capa = document.createElementNS(NS, 'svg');
       capa.setAttribute('class', 'mapa-sol');
       capa.setAttribute('aria-hidden', 'true');
-      $('#sol-mapa .mapa-zoom').before(capa);
+      lienzo = document.createElement('canvas');
+      lienzo.className = 'mapa-sombras';
+      lienzo.setAttribute('aria-hidden', 'true');
+      $('#sol-mapa .mapa-zoom').before(lienzo, capa);
     } else mapa.centrar(punto.lat, punto.lon, 18);
     pintarSol();
+    mirarEdificios();
   }
 
   function pintarSol() {
@@ -178,12 +241,60 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
       [`Sombra de ${num(alto, alto % 1 ? 1 : 0)} m`, s.elevacion > 0 ? `${largoTexto(som.largo)} hacia ${haciaTexto(som.hacia)}` : 'Sin sol'],
       ['Luz', LUZ[tipoLuz(s.elevacion)]],
     ];
+    if (conEdificios() && edificios.lista.length) {
+      const d = solDelPunto();
+      if (s.elevacion > 0) filas.push([d.altura ? `En la cubierta (unos ${num(d.altura)} m)` : 'En el punto', enSombra(d.locales, s, ajustes().foto.planta, d.altura) ? 'A la sombra de un edificio' : 'Al sol']);
+      // Los huecos de menos de un cuarto de hora no dan para volar: no se listan.
+      const ratos = d.tramos.filter((t) => t.fin - t.inicio >= 15 * MINUTO).map((t) => `${fmtHora(t.inicio, z)}–${fmtHora(t.fin, z)}`);
+      filas.push(['Sol directo', ratos.length ? ratos.join(', ') : 'En todo el día, no']);
+    }
     if (h && cerca && ajustes().uso !== 'moto') filas.push(['Previsión', `${VEREDICTO[h.estado] ?? 'sin dato'}${Number.isFinite(h.nubes) ? `, nubes ${Math.round(h.nubes)} %` : ''}`]);
     $('#sol-datos').innerHTML = filas.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('');
     const ir = (t, nombre) => (t === null ? '' : `<button type="button" data-sol-ms="${t}"><span>${nombre}</span> ${esc(fmtHora(t, z))}</button>`);
     const { sol } = delDia;
     $('#sol-momentos').innerHTML = ir(sol.salida, 'Amanecer') + ir(sol.mediodia, 'Sol más alto') + ir(sol.doradaTarde, 'Hora dorada') + ir(sol.puesta, 'Ocaso');
     pintarMapa();
+  }
+
+  // Las sombras de los edificios, a la escala del mapa. En lienzo y no en SVG:
+  // en un centro histórico son 15.000 polígonos por fotograma.
+  function pintarSombras(si, sol) {
+    const { ancho, alto, metrosPorPixel } = vista;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const [w, h] = [Math.round(ancho * dpr), Math.round(alto * dpr)];
+    if (lienzo.width !== w || lienzo.height !== h) ((lienzo.width = w), (lienzo.height = h));
+    const c = lienzo.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, w, h);
+    if (!si) return '';
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (vista.lista !== edificios.lista) {
+      vista.lista = edificios.lista;
+      vista.plantas = edificios.lista.map((e) => e.anillos.map((r) => r.map(([lo, la]) => vista.aPixel(la, lo))));
+      vista.contorno = vista.plantas.map((a) => a.map((r) => `M${r.map((q) => q.map((v) => v.toFixed(1)).join(' ')).join('L')}Z`).join('')).join('');
+    }
+    const trazar = (r) => {
+      r.forEach(([a, b], i) => (i ? c.lineTo(a, b) : c.moveTo(a, b)));
+      c.closePath();
+    };
+    c.fillStyle = '#0b1220';
+    const { planta } = ajustes().foto;
+    edificios.lista.forEach((e, i) => {
+      const v = vectorSombra(alturaDe(e, planta), sol);
+      if (!v) return;
+      c.beginPath();
+      barrido(vista.plantas[i], [v[0] / metrosPorPixel, -v[1] / metrosPorPixel]).forEach(trazar);
+      c.fill();
+    });
+    // La planta de cada edificio, limpia: la sombra dibujada es la del suelo.
+    c.globalCompositeOperation = 'destination-out';
+    for (const a of vista.plantas) {
+      c.beginPath();
+      a.forEach(trazar);
+      c.fill('evenodd');
+    }
+    c.globalCompositeOperation = 'source-over';
+    return `<path class="s-edificio" fill-rule="evenodd" d="${vista.contorno}"/>`;
   }
 
   // La brújula del sol, centrada en el punto: el borde es el horizonte y el
@@ -208,7 +319,10 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
     const som = sombra(objeto, s.elevacion, s.azimut);
     const [sx, sy] = cielo(s);
     const z = zona();
-    let html = `<circle class="s-horizonte" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${R.toFixed(1)}"/>`;
+    const si = conEdificios() && edificios.lista.length > 0;
+    capa.classList.toggle('con-edificios', si);
+    let html = pintarSombras(si, s);
+    html += `<circle class="s-horizonte" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${R.toFixed(1)}"/>`;
     for (const g of [30, 60]) html += `<circle class="s-anillo" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${((R * (90 - g)) / 90).toFixed(1)}"/>`;
     html += `<path class="s-extremo" d="${linea(delDia.verano)}"/><path class="s-extremo" d="${linea(delDia.invierno)}"/>`;
     for (const t of [delDia.sol.salida, delDia.sol.puesta])
@@ -294,6 +408,16 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
       e.target.value = ajustes().foto.objeto;
       pintarSol();
     });
+    $('#sol-edificios').addEventListener('change', (e) => {
+      cambiarFoto({ edificios: e.target.checked });
+      pintarSol();
+      mirarEdificios();
+    });
+    $('#sol-planta').addEventListener('change', (e) => {
+      cambiarFoto({ planta: e.target.value });
+      e.target.value = ajustes().foto.planta;
+      pintarSol();
+    });
     $('#sol-marcha').addEventListener('click', andar);
     $('#sol-momentos').addEventListener('click', (e) => {
       const b = e.target.closest('[data-sol-ms]');
@@ -302,7 +426,11 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
       minuto = Math.round((Number(b.dataset.solMs) - delDia.inicio) / MINUTO);
       pintarSol();
     });
-    $('#dlg-sol').addEventListener('close', parar);
+    $('#dlg-sol').addEventListener('close', () => {
+      parar();
+      pidiendo?.abort();
+      pidiendo = null;
+    });
     addEventListener('resize', () => $('#dlg-sol').open && mapa?.pintar());
     document.addEventListener('click', (e) => e.target.closest?.('[data-accion="simulador-sol"]') && abrir());
   }

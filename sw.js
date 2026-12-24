@@ -43,6 +43,7 @@ const CASCARA = [
   'src/motor/drones.js',
   'src/motor/enaire.js',
   'src/motor/factores.js',
+  'src/motor/edificios.js',
   'src/motor/fotogrametria.js',
   'src/motor/gestos.js',
   'src/motor/mapa.js',

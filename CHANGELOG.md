@@ -35,6 +35,16 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.67.0 · 24-12-2026
+
+- **Alturas reales en el simulador de sol, sin poner nada a mano.** Cada
+  edificio lleva la altura que midió el IGN desde avión con láser. Vale también
+  para el País Vasco y Navarra.
+- **También las sombras de los árboles.**
+- **Mucho más rápido:** las sombras salen en un par de segundos y el contorno
+  exacto de los edificios llega después, del Catastro. Si el Catastro no
+  contesta, siguen funcionando.
+
 ## 0.66.0 · 23-12-2026
 
 - **Sombras reales de los edificios en el simulador de sol.** Marca «Sombras de

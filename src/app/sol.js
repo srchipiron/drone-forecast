@@ -3,12 +3,12 @@
 // cuentas están en src/motor/fotogrametria.js; aquí solo se pinta.
 
 import { posicionSol, tipoLuz } from '../motor/astro.js';
-import { MARGEN_EDIFICIOS, RADIO_EDIFICIOS, alturaDe, barrido, enMetros, enSombra, metrosEntre, solDirecto, vectorSombra } from '../motor/edificios.js';
+import { MARGEN_EDIFICIOS, barrido, enMetros, enSombra, metrosEntre, solDirecto, vectorSombra } from '../motor/edificios.js';
 import { CAMARAS, SOL_BIEN, camaraDe, inicioDia, luzDelDia, planFoto, recorridoSol, solDelDia, sombra } from '../motor/fotogrametria.js';
 import { esFecha } from '../motor/trabajos.js';
 import { fmtHora, partesLocales, puntoCardinal } from '../motor/unidades.js';
 import { aunSirve } from '../motor/ventanas.js';
-import { cargarEdificios } from './datos.js';
+import { cargarSombras } from './datos.js';
 import { crearMapa } from './mapa.js';
 
 const $ = (s) => document.querySelector(s);
@@ -113,11 +113,13 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
   let vista = null;
   // Lo que solo cambia con el día o el sitio: recorridos y horas del sol.
   let delDia = null;
-  // Los edificios de Catastro: {centro, lista} y cómo va la petición.
+  // Lo que da sombra alrededor: {centro, lista, …} y cómo va la petición.
   let edificios = null;
   let pidiendo = null;
+  // Los últimos sitios vistos: Catastro limita las peticiones por hora.
+  let vistos = [];
   let lienzo = null;
-  let directo = { clave: '', valor: null };
+  let directo = { clave: '', lista: null, valor: null };
 
   const zona = () => prevision()?.zona ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const instante = () => delDia.inicio + minuto * MINUTO;
@@ -129,54 +131,66 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
     delDia = { inicio, camino: de(fecha), verano: de(`${ano}-06-21`), invierno: de(`${ano}-12-21`), sol: solDelDia(inicio, punto.lat, punto.lon) };
   }
 
-  const conEdificios = () => ajustes().foto.edificios && edificios !== null && metrosEntre(edificios.centro, punto) <= MARGEN_EDIFICIOS;
+  const conEdificios = () => ajustes().foto.sombras && edificios !== null && metrosEntre(edificios.centro, punto) <= MARGEN_EDIFICIOS;
 
   function decirEdificios(texto = '') {
-    const { foto } = ajustes();
-    $('#sol-edificios').checked = foto.edificios;
-    $('#sol-planta-caja').hidden = !foto.edificios;
-    if ($('#sol-planta') !== document.activeElement) $('#sol-planta').value = foto.planta;
+    $('#sol-edificios').checked = ajustes().foto.sombras;
     $('#sol-edificios-estado').textContent = texto;
   }
 
-  // Pide los edificios si están activados y los que hay no sirven para este punto.
+  // Pide lo que da sombra si está activado y lo que hay no sirve para este punto.
   async function mirarEdificios() {
-    if (!ajustes().foto.edificios) {
+    if (!ajustes().foto.sombras) {
       pidiendo?.abort();
       pidiendo = null;
-      return decirEdificios('Descarga de 1 a 3 MB en ciudad. Puede tardar medio minuto.');
+      return decirEdificios();
+    }
+    const ya = pidiendo ? null : vistos.find((v) => metrosEntre(v.centro, punto) <= MARGEN_EDIFICIOS);
+    if (ya && !conEdificios()) {
+      edificios = ya;
+      pintarSol();
     }
     if (conEdificios() && !pidiendo) return decirEdificios(resumenEdificios());
     pidiendo?.abort();
     const mio = (pidiendo = new AbortController());
     const centro = { ...punto };
-    decirEdificios('Pidiendo los edificios a Catastro… puede tardar medio minuto.');
-    let texto;
+    // Con el ahorro de datos puesto, sin las plantas de Catastro (1-3 MB).
+    const conCatastro = navigator.connection?.saveData !== true;
+    decirEdificios('Midiendo los edificios y los árboles de alrededor…');
     try {
-      const lista = await cargarEdificios(centro, mio.signal);
-      if (pidiendo !== mio) return;
-      edificios = { centro, lista };
-      texto = resumenEdificios();
+      await cargarSombras(centro, {
+        signal: mio.signal,
+        conCatastro,
+        alLlegar: (d) => {
+          if (pidiendo !== mio) return;
+          edificios = { centro, ...d };
+          if (d.completo && !d.falloCatastro && !d.falloAlturas) vistos = [edificios, ...vistos].slice(0, 6);
+          decirEdificios(d.completo ? resumenEdificios() : 'Alturas medidas. Afinando el contorno de los edificios con el Catastro: puede tardar medio minuto.');
+          pintarSol();
+        },
+      });
     } catch (e) {
       if (pidiendo !== mio) return;
       const red = e instanceof TypeError || e?.name === 'TimeoutError';
-      texto = `No han llegado los edificios (${red ? 'sin cobertura o Catastro no contesta' : e.message}). Desmarca y vuelve a marcar la casilla para probar otra vez.`;
+      decirEdificios(`No han llegado las alturas (${red ? 'sin cobertura o el IGN no contesta' : e.message}). Desmarca y vuelve a marcar la casilla para probar otra vez.`);
     }
-    pidiendo = null;
-    decirEdificios(texto);
-    pintarSol();
+    if (pidiendo === mio) pidiendo = null;
   }
 
-  const resumenEdificios = () =>
-    edificios.lista.length
-      ? `Dibujados los de ${RADIO_EDIFICIOS} m a la redonda (${num(edificios.lista.length)} volúmenes).`
-      : `Catastro no tiene edificios a ${RADIO_EDIFICIOS} m a la redonda. Los del País Vasco y Navarra no están: llevan su propio catastro.`;
+  function resumenEdificios() {
+    const e = edificios;
+    if (!e.lista.length) return 'No hay edificios ni árboles a 150 m a la redonda.';
+    if (e.falloAlturas) return 'El IGN no contesta: alturas estimadas por las plantas del Catastro (3 m cada una).';
+    const partes = ['Alturas medidas, a 150 m a la redonda.'];
+    if (e.estimados) partes.push(`${num(e.estimados)} de ${num(e.edificios)} volúmenes, sin medida (recientes o muy pequeños): estimados por sus plantas.`);
+    if (e.falloCatastro) partes.push('El Catastro no contesta: los edificios se ven a cuadros.');
+    return partes.join(' ');
+  }
 
   // El sol directo del punto en todo el día: solo se rehace si cambia algo.
   function solDelPunto() {
-    const { planta } = ajustes().foto;
-    const clave = [punto.lat, punto.lon, delDia.inicio, planta, edificios.centro.lat, edificios.centro.lon].join();
-    if (directo.clave !== clave) directo = { clave, valor: { ...solDirecto(edificios.lista, punto, delDia.inicio, planta), locales: enMetros(edificios.lista, punto) } };
+    const clave = [punto.lat, punto.lon, delDia.inicio].join();
+    if (directo.clave !== clave || directo.lista !== edificios.lista) directo = { clave, lista: edificios.lista, valor: { ...solDirecto(edificios.lista, punto, delDia.inicio), locales: enMetros(edificios.lista, punto) } };
     return directo.valor;
   }
 
@@ -231,6 +245,8 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
     // La previsión es la del lugar elegido: si el punto se aleja, no vale.
     const l = lugar();
     const cerca = l && Math.hypot(punto.lat - l.lat, (punto.lon - l.lon) * Math.cos((l.lat * Math.PI) / 180)) < 0.05;
+    const real = conEdificios() && edificios.lista.length > 0;
+    $('#sol-objeto-caja').hidden = real;
     $('#sol-fecha').value = fecha;
     $('#sol-hora').value = String(minuto);
     $('#sol-hora').setAttribute('aria-valuetext', fmtHora(ms, z));
@@ -238,12 +254,13 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
     const filas = [
       ['Altura del sol', s.elevacion > -0.833 ? `${num(Math.max(0, s.elevacion), 1)}°` : 'Bajo el horizonte'],
       ['Azimut', `${num(s.azimut, 1)}° ${puntoCardinal(s.azimut)}`],
-      [`Sombra de ${num(alto, alto % 1 ? 1 : 0)} m`, s.elevacion > 0 ? `${largoTexto(som.largo)} hacia ${haciaTexto(som.hacia)}` : 'Sin sol'],
+      // Con alturas de verdad no hace falta la de mentira.
+      ...(real ? [['Sombras hacia', s.elevacion > 0 ? haciaTexto(som.hacia) : 'Sin sol']] : [[`Sombra de ${num(alto, alto % 1 ? 1 : 0)} m`, s.elevacion > 0 ? `${largoTexto(som.largo)} hacia ${haciaTexto(som.hacia)}` : 'Sin sol']]),
       ['Luz', LUZ[tipoLuz(s.elevacion)]],
     ];
     if (conEdificios() && edificios.lista.length) {
       const d = solDelPunto();
-      if (s.elevacion > 0) filas.push([d.altura ? `En la cubierta (unos ${num(d.altura)} m)` : 'En el punto', enSombra(d.locales, s, ajustes().foto.planta, d.altura) ? 'A la sombra de un edificio' : 'Al sol']);
+      if (s.elevacion > 0) filas.push([d.altura ? `En la cubierta, a ${num(d.altura)} m` : 'En el punto', enSombra(d.locales, s, d.altura) ? 'A la sombra' : 'Al sol']);
       // Los huecos de menos de un cuarto de hora no dan para volar: no se listan.
       const ratos = d.tramos.filter((t) => t.fin - t.inicio >= 15 * MINUTO).map((t) => `${fmtHora(t.inicio, z)}–${fmtHora(t.fin, z)}`);
       filas.push(['Sol directo', ratos.length ? ratos.join(', ') : 'En todo el día, no']);
@@ -271,16 +288,16 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
     if (vista.lista !== edificios.lista) {
       vista.lista = edificios.lista;
       vista.plantas = edificios.lista.map((e) => e.anillos.map((r) => r.map(([lo, la]) => vista.aPixel(la, lo))));
-      vista.contorno = vista.plantas.map((a) => a.map((r) => `M${r.map((q) => q.map((v) => v.toFixed(1)).join(' ')).join('L')}Z`).join('')).join('');
+      const contorno = (vale) => vista.plantas.filter((_, i) => vale(edificios.lista[i])).map((a) => a.map((r) => `M${r.map((q) => q.map((v) => v.toFixed(1)).join(' ')).join('L')}Z`).join('')).join('');
+      vista.contorno = `<path class="s-arbol" d="${contorno((e) => e.arbol)}"/><path class="s-celda" d="${contorno((e) => e.celda)}"/><path class="s-edificio" fill-rule="evenodd" d="${contorno((e) => !e.arbol && !e.celda)}"/>`;
     }
     const trazar = (r) => {
       r.forEach(([a, b], i) => (i ? c.lineTo(a, b) : c.moveTo(a, b)));
       c.closePath();
     };
     c.fillStyle = '#0b1220';
-    const { planta } = ajustes().foto;
     edificios.lista.forEach((e, i) => {
-      const v = vectorSombra(alturaDe(e, planta), sol);
+      const v = vectorSombra(e.altura, sol);
       if (!v) return;
       c.beginPath();
       barrido(vista.plantas[i], [v[0] / metrosPorPixel, -v[1] / metrosPorPixel]).forEach(trazar);
@@ -288,13 +305,14 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
     });
     // La planta de cada edificio, limpia: la sombra dibujada es la del suelo.
     c.globalCompositeOperation = 'destination-out';
-    for (const a of vista.plantas) {
+    vista.plantas.forEach((a, i) => {
+      if (edificios.lista[i].arbol) return;
       c.beginPath();
       a.forEach(trazar);
       c.fill('evenodd');
-    }
+    });
     c.globalCompositeOperation = 'source-over';
-    return `<path class="s-edificio" fill-rule="evenodd" d="${vista.contorno}"/>`;
+    return vista.contorno;
   }
 
   // La brújula del sol, centrada en el punto: el borde es el horizonte y el
@@ -345,7 +363,7 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
       // Más larga que la vista no hace falta: se corta en el borde.
       const px = Math.min(som.largo / metrosPorPixel, Math.hypot(ancho, alto) * 2);
       const [a, b] = en(som.hacia, px);
-      html += `<line class="s-sombra" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${a}" y2="${b}"/>`;
+      if (!si) html += `<line class="s-sombra" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${a}" y2="${b}"/>`;
       html += `<line class="s-rayo" x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${sx}" y2="${sy}"/>`;
       html += `<circle class="s-sol" cx="${sx}" cy="${sy}" r="11"/>`;
     }
@@ -409,14 +427,9 @@ export function crearSolUI({ esc, flecha, ajustes, cambiarFoto, lugar, prevision
       pintarSol();
     });
     $('#sol-edificios').addEventListener('change', (e) => {
-      cambiarFoto({ edificios: e.target.checked });
+      cambiarFoto({ sombras: e.target.checked });
       pintarSol();
       mirarEdificios();
-    });
-    $('#sol-planta').addEventListener('change', (e) => {
-      cambiarFoto({ planta: e.target.value });
-      e.target.value = ajustes().foto.planta;
-      pintarSol();
     });
     $('#sol-marcha').addEventListener('click', andar);
     $('#sol-momentos').addEventListener('click', (e) => {

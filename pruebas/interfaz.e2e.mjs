@@ -1850,6 +1850,17 @@ try {
     await ctxS.route('https://api.open-meteo.com/**', (x) => x.fulfill({ json: meteo() }));
     // Un bloque de 5 plantas de 16 × 20 m a unos 12 m al sur del punto.
     let catastroCae = true;
+    let alturaBloque = 0; // 0: el IGN no contesta
+    await ctxS.route('https://wcs-mds.idee.es/**', (x) => {
+      if (!alturaBloque) return x.fulfill({ status: 500, body: '' });
+      const q = new URL(x.request().url()).searchParams;
+      const [a, b, c] = q.get('BBOX').split(',').map(Number);
+      const lado = (c - a) / 150;
+      const k = 1 / Math.cos((40.3 * Math.PI) / 180);
+      const edif = q.get('COVERAGE') === 'mdsn_e025';
+      const z = (i, j) => { const e = ((i - 74.5) * lado) / k, n = ((74.5 - j) * lado) / k; return edif && Math.abs(e) < 8 && n > -32 && n < -12 ? alturaBloque : !edif && e > 40 && e < 46 && n > 40 && n < 46 ? 9 : 0; };
+      x.fulfill({ headers: { 'access-control-allow-origin': '*' }, body: `ncols 150\nnrows 150\nxllcorner ${a}\nyllcorner ${b}\ncellsize ${lado}\n${Array.from({ length: 150 }, (_, j) => Array.from({ length: 150 }, (_, i) => z(i, j).toFixed(3)).join(' ')).join('\n')}\n` });
+    });
     await ctxS.route('https://ovc.catastro.meh.es/**', (x) => {
       if (catastroCae) return x.fulfill({ status: 500, body: '' });
       const [a, b, c, d] = new URL(x.request().url()).searchParams.get('bbox').split(',').map(Number);
@@ -1893,22 +1904,34 @@ try {
       assert.ok((await pS.locator('.mapa-sol').boundingBox()).width > 800, 'el dibujo del sol llena el mapa');
       await pS.locator('#sol-fecha').fill('2026-12-21');
       assert.ok((await sombraS()) > corta * 4, 'en diciembre, a la misma hora, la sombra es mucho más larga');
-      // Los edificios: si Catastro falla se dice; si llega, sombra y horas de sol.
-      await pS.locator('#sol-edificios').check();
-      await pS.locator('#sol-edificios-estado', { hasText: 'No han llegado los edificios (HTTP 500)' }).waitFor();
+      // Vienen activadas. Si no llega nada se dice, y queda la altura a mano.
+      assert.ok(await pS.locator('#sol-edificios').isChecked());
+      await pS.locator('#sol-edificios-estado', { hasText: 'No han llegado las alturas (HTTP 500)' }).waitFor();
+      assert.ok(await pS.locator('#sol-objeto').isVisible());
+      const otraVez = async (texto) => { await pS.locator('#sol-edificios').uncheck(); await pS.locator('#sol-edificios').check(); await pS.locator('#sol-edificios-estado', { hasText: texto }).waitFor(); };
+      // Solo el IGN (Catastro caído): a cuadros, con sus alturas.
+      alturaBloque = 15;
+      await otraVez('El Catastro no contesta');
+      assert.ok((await pS.locator('.s-celda').getAttribute('d')).length > 20);
+      assert.equal(await pS.locator('#sol-objeto').isVisible(), false, 'con alturas medidas no se pide ninguna');
       catastroCae = false;
       await pS.locator('#sol-edificios').uncheck();
+      await pS.evaluate(() => document.querySelector('#dlg-sol').close());
+      await pS.reload();
+      await pS.locator('#foto [data-accion="simulador-sol"]').click();
+      assert.equal(await pS.locator('#sol-edificios').isChecked(), false, 'se acuerda de que se quitaron');
+      await pS.locator('#sol-fecha').fill('2026-12-21');
+      await pS.locator('#sol-momentos button', { hasText: 'Sol más alto' }).click();
       await pS.locator('#sol-edificios').check();
-      await pS.locator('#sol-edificios-estado', { hasText: '150 m a la redonda (1 volúmenes)' }).waitFor();
-      assert.match(await pS.textContent('#sol-datos'), /En el puntoA la sombra de un edificio[^]*Sol directo\d\d:\d\d–\d\d:\d\d, \d\d:\d\d–\d\d:\d\d/, 'en diciembre a mediodía, tapado: sol por la mañana y por la tarde');
+      await pS.locator('#sol-edificios-estado', { hasText: /^Alturas medidas, a 150 m a la redonda\.$/ }).waitFor();
+      assert.ok((await pS.locator('.s-arbol').getAttribute('d')).length > 20, 'los árboles');
+      assert.match(await pS.textContent('#sol-datos'), /En el puntoA la sombra[^]*Sol directo\d\d:\d\d–\d\d:\d\d, \d\d:\d\d–\d\d:\d\d/, 'en diciembre a mediodía, tapado: sol por la mañana y por la tarde');
       const tinta = () => pS.locator('.mapa-sombras').evaluate((l) => { const d = l.getContext('2d').getImageData(0, 0, l.width, l.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) n += d[i] > 128; return n; });
       const invierno = await tinta();
       await pS.locator('#sol-fecha').fill('2026-06-21');
       assert.match(await pS.textContent('#sol-datos'), /En el puntoAl sol/);
-      assert.ok(invierno > (await tinta()) * 4 && (await tinta()) > 0, 'sombra dibujada, mucho más larga en diciembre');
-      await pS.locator('#sol-planta').fill('9');
-      await pS.locator('#sol-planta').press('Tab');
-      assert.match(await pS.textContent('#sol-datos'), /En el puntoA la sombra/, 'a 9 m por planta también tapa en junio');
+      const verano = await tinta();
+      assert.ok(verano > 0 && invierno > verano * 2.5, `sombra dibujada, mucho más larga en diciembre: ${invierno} y ${verano}`);
       const antesS = await pS.textContent('#sol-reloj');
       await pS.locator('#sol-marcha').click();
       await pS.waitForFunction((a) => document.querySelector('#sol-reloj').textContent !== a, antesS);

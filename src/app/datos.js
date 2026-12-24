@@ -1,7 +1,7 @@
 // Todo lo que viene de la red. Lo que llega de fuera son datos: se valida al
 // leerlo (src/motor/*) y nunca se mete en la página sin escapar.
 
-import { leerCatastro, urlCatastro } from '../motor/edificios.js';
+import { juntarAlturas, leerAlturas, leerCatastro, urlAlturas, urlCatastro } from '../motor/edificios.js';
 import { CAPAS, leerFormas, leerZonas, resumenZonas, urlConsultaEnaire, urlFormasEnaire } from '../motor/enaire.js';
 import { URL_KP, leerKp } from '../motor/kp.js';
 import { leerNubesAltura, leerNubesRejilla, rejillaNubes, urlNubesAltura, urlNubesRejilla } from '../motor/nubes.js';
@@ -302,17 +302,29 @@ export async function consultarEnaire(lat, lon) {
   return { ...resumenZonas(resultados), motivos: resultados.filter((r) => !r.ok).map((r) => `${r.capa}: ${r.motivo}`) };
 }
 
-// Los edificios de alrededor, para sus sombras. En ciudad son de 1 a 3 MB y
-// Catastro tarda hasta medio minuto; a veces corta la conexión a la primera.
-export async function cargarEdificios(punto, signal = null) {
-  const url = urlCatastro(punto);
-  const traer = async () => leerCatastro(await pedirTexto(url, 45000, signal));
-  try {
-    return await traer();
-  } catch (e) {
-    if (signal?.aborted || !(e instanceof TypeError)) throw e;
-    return traer();
-  }
+// Lo que da sombra alrededor de un punto. Por partes: las alturas del IGN (dos
+// mallas de 140 KB, un par de segundos) y luego las plantas de Catastro, que en
+// ciudad son de 1 a 3 MB y tardan hasta medio minuto. `alLlegar` recibe lo que
+// hay en cada momento. Falla solo si no llega nada.
+export async function cargarSombras(punto, { signal = null, conCatastro = true, alLlegar }) {
+  // El servidor de Catastro a veces corta la conexión a la primera.
+  const traer = async (url, ms, leer) => {
+    try {
+      return leer(await pedirTexto(url, ms, signal));
+    } catch (e) {
+      if (signal?.aborted || !(e instanceof TypeError)) throw e;
+      return leer(await pedirTexto(url, ms, signal));
+    }
+  };
+  const catastro = conCatastro ? traer(urlCatastro(punto), 45000, leerCatastro).then((v) => ({ v }), (e) => ({ e })) : Promise.resolve({ v: null });
+  const [ed, ar] = await Promise.allSettled(['edificios', 'arboles'].map((c) => traer(urlAlturas(punto, c), 20000, leerAlturas)));
+  const mallas = { edificios: ed.value ?? null, arboles: ar.value ?? null };
+  if (signal?.aborted) return;
+  if (mallas.edificios || mallas.arboles) alLlegar({ ...juntarAlturas({ ...mallas, catastro: null }), completo: !conCatastro });
+  const c = await catastro;
+  if (signal?.aborted) return;
+  if (c.e && ed.reason) throw ed.reason;
+  alLlegar({ ...juntarAlturas({ ...mallas, catastro: c.v ?? null }), completo: true, falloCatastro: Boolean(c.e), falloAlturas: Boolean(ed.reason) });
 }
 
 // Las formas de las zonas que tocan un rectángulo, para el mapa. Igual que

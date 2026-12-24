@@ -1,6 +1,7 @@
 // Todo lo que viene de la red. Lo que llega de fuera son datos: se valida al
 // leerlo (src/motor/*) y nunca se mete en la página sin escapar.
 
+import { leerCatastro, urlCatastro } from '../motor/edificios.js';
 import { CAPAS, leerFormas, leerZonas, resumenZonas, urlConsultaEnaire, urlFormasEnaire } from '../motor/enaire.js';
 import { URL_KP, leerKp } from '../motor/kp.js';
 import { leerNubesAltura, leerNubesRejilla, rejillaNubes, urlNubesAltura, urlNubesRejilla } from '../motor/nubes.js';
@@ -45,8 +46,9 @@ export function cargarPrevisionPorPartes(lat, lon, { conConsenso = true } = {}) 
 
 // ---------- METAR ----------
 
-async function pedirTexto(url, ms) {
-  const r = await fetch(url, { signal: AbortSignal.timeout(ms) });
+async function pedirTexto(url, ms, signal = null) {
+  const tiempo = AbortSignal.timeout(ms);
+  const r = await fetch(url, { signal: signal && AbortSignal.any ? AbortSignal.any([tiempo, signal]) : tiempo });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.text();
 }
@@ -298,6 +300,19 @@ export async function consultarEnaire(lat, lon) {
     }),
   );
   return { ...resumenZonas(resultados), motivos: resultados.filter((r) => !r.ok).map((r) => `${r.capa}: ${r.motivo}`) };
+}
+
+// Los edificios de alrededor, para sus sombras. En ciudad son de 1 a 3 MB y
+// Catastro tarda hasta medio minuto; a veces corta la conexión a la primera.
+export async function cargarEdificios(punto, signal = null) {
+  const url = urlCatastro(punto);
+  const traer = async () => leerCatastro(await pedirTexto(url, 45000, signal));
+  try {
+    return await traer();
+  } catch (e) {
+    if (signal?.aborted || !(e instanceof TypeError)) throw e;
+    return traer();
+  }
 }
 
 // Las formas de las zonas que tocan un rectángulo, para el mapa. Igual que

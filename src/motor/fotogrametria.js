@@ -2,6 +2,7 @@
 // caen, la mejor hora de cada día para evitarlas, y las cuentas del vuelo
 // (GSD, líneas, fotos). Puro: la app lo pinta en src/app/sol.js.
 
+import { METROS_PLANTA, PLANTA_MAX, PLANTA_MIN } from './edificios.js';
 import { eventosSol, posicionSol } from './astro.js';
 import { partesLocales } from './unidades.js';
 
@@ -46,6 +47,10 @@ export const FOTO_INICIAL = {
   objeto: 10,
   // Hay agua, cristal, placas o invernaderos: evitar el reflejo del sol.
   reflejos: false,
+  // El simulador: si pide a Catastro los edificios de alrededor y cuánto mide
+  // cada planta (edificios.js).
+  edificios: false,
+  planta: METROS_PLANTA,
   // null: la del dron elegido. 'propia': la de abajo.
   camara: null,
   propia: { sensor: 17.4, focal: 12.3, ancho: 5280, alto: 3956 },
@@ -65,6 +70,8 @@ export function normalizarFoto(f) {
   return {
     objeto: n(f.objeto, 0.5, 300, i.objeto),
     reflejos: f.reflejos === true,
+    edificios: f.edificios === true,
+    planta: n(f.planta, PLANTA_MIN, PLANTA_MAX, i.planta),
     camara: f.camara === 'propia' || CAMARAS.some((c) => c.id === f.camara) ? f.camara : null,
     propia: {
       sensor: n(p.sensor, 1, 100, i.propia.sensor),

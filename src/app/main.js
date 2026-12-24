@@ -180,6 +180,7 @@ async function descargar() {
   estado.intento = Date.now();
   estado.cargando = true;
   estado.error = '';
+  estado.sinRefrescar = false;
   pintar();
   const { lat, lon } = estado.lugar;
   try {
@@ -216,7 +217,10 @@ async function descargar() {
         /* caché rota: se queda el error */
       }
     }
-    estado.error = `No se pudo descargar la previsión (${e.message}).`;
+    // «Failed to fetch» y compañía es el navegador diciendo que no hay red.
+    const sinRed = e instanceof TypeError || e?.name === 'TimeoutError' || e?.name === 'AbortError';
+    estado.error = `No se pudo descargar la previsión${sinRed ? ': no hay cobertura o el servicio no contesta' : ` (${e.message})`}.`;
+    estado.sinRefrescar = true;
     estado.afinando = false;
   } finally {
     if (n === estado.pedido) {
@@ -897,6 +901,8 @@ const COLUMNAS = [
   { id: 'kp', titulo: 'Kp', celda: (h) => (Number.isFinite(h.kp) ? Math.round(h.kp) : '—') },
 ];
 
+const COLUMNA_SOL = { id: 'luz-foto', titulo: 'Sol', celda: (h) => (Number.isFinite(h.solElev) ? `${Math.round(h.solElev)}°` : '—') };
+
 // En moto no hay satélites ni Kp; la temperatura lleva el color del frío en
 // marcha y el cielo, el de la visibilidad (lo que de verdad cuenta al rodar).
 const COLUMNAS_MOTO = [
@@ -1119,7 +1125,7 @@ function pintarAviso(p) {
   const el = $('#aviso');
   const avisos = [];
   if (estado.error) avisos.push(estado.error);
-  if (estado.desdeCache) avisos.push(`Enseñando la previsión guardada ${hace(estado.descargado)}.`);
+  if (estado.desdeCache || (estado.sinRefrescar && estado.meteo && estado.descargado)) avisos.push(`Enseñando la previsión guardada ${hace(estado.descargado)}.`);
   if (estado.afinando) avisos.push('Comparando con los demás modelos: el veredicto puede afinarse en unos segundos.');
   if (p && !p.satelitesDisponibles && !enMoto()) avisos.push('Sin órbitas de satélites recientes: el recuento GNSS no está disponible.');
   el.hidden = !avisos.length;
@@ -2087,8 +2093,17 @@ function previsionDiaTrabajo(t, pp, org, clave) {
   const elegido = org.elegidos.find((d) => d.clave === clave);
   const u = pp.ajustes.unidades;
   const ahora = Date.now();
-  const horas = dia ? dia.horas.filter((h) => h.ms + 3600000 > ahora) : [];
+  // El horario y dos horas a cada lado, por si compensa pedir que lo amplíen:
+  // la madrugada no ayuda a decidir.
+  const cerca = (h) => {
+    const hh = Number(hora(h.ms, pp.zona).slice(0, 2));
+    return hh >= t.horaInicio - 2 && hh < t.horaFin + 2;
+  };
+  const horas = dia ? dia.horas.filter((h) => h.ms + 3600000 > ahora && cerca(h)) : [];
   const titulo = `Previsión del ${fechaLarga(clave)}`;
+  // La altura del sol decide en fotogrametría: sin su columna, un ✕ a las
+  // 8:00 con viento flojo no se entendía.
+  const cols = t.tipo === 'fotogrametria' ? [COLUMNA_SOL, ...columnas()] : columnas();
   if (!horas.length)
     return `<div class="t-prevision" role="region" aria-label="${esc(titulo)}"><p class="nota">${dia ? 'Ese día ya ha pasado.' : `Aún no hay previsión para ese día: llega hasta el ${esc(fechaLarga(pp.dias.at(-1)?.clave ?? clave))}.`}</p></div>`;
   const enHorario = (h) => {
@@ -2101,7 +2116,7 @@ function previsionDiaTrabajo(t, pp, org, clave) {
       const enJornada = elegido && h.ms >= elegido.inicio && h.ms < elegido.fin;
       const clases = ['hora', h.estado, porId.luz !== 'ok' ? 'noche' : '', enHorario(h) ? 'en-horario' : 'fuera-horario', enJornada ? `en-ventana v-${elegido.estado}` : ''].filter(Boolean).join(' ');
       const motivos = h.estado === 'ok' ? '' : h.factores.filter((f) => f.estado === h.estado).map((f) => f.nombre).join(', ');
-      return `<tr class="${clases}"><th scope="row">${esc(hora(h.ms, pp.zona))}</th><td class="t-estado"><span role="img" aria-label="${esc(ESTADOS[h.estado].texto)}${motivos ? `: ${esc(motivos)}` : ''}" title="${esc(motivos)}">${SIMBOLO[h.estado]}</span></td>${columnas().map((c) => `<td class="e-${esc(porId[c.id] ?? 'sin-dato')}">${c.celda(h, u)}</td>`).join('')}</tr>`;
+      return `<tr class="${clases}"><th scope="row">${esc(hora(h.ms, pp.zona))}</th><td class="t-estado"><span role="img" aria-label="${esc(ESTADOS[h.estado].texto)}${motivos ? `: ${esc(motivos)}` : ''}" title="${esc(motivos)}">${SIMBOLO[h.estado]}</span></td>${cols.map((c) => `<td class="e-${esc(porId[c.id] ?? 'sin-dato')}">${c.celda(h, u)}</td>`).join('')}</tr>`;
     })
     .join('');
   return `<div class="t-prevision" role="region" aria-label="${esc(titulo)}">
@@ -2109,7 +2124,7 @@ function previsionDiaTrabajo(t, pp, org, clave) {
       ${org.dias.find((d) => d.clave === clave)?.estado === 'sin-prevision' ? '<p class="nota">La previsión de este día aún no llega a todo tu horario: lo que falta se verá en los próximos días.</p>' : ''}
       <p class="nota">Viento a ${esc(pp.ajustes.altitud)} m en ${esc(partesViento(0, u)[1])}${pp.puntos ? `; cada hora, la del peor de los ${esc(pp.puntos)} puntos` : ''}. En negrita, tu horario (${esc(t.horaInicio)}–${esc(t.horaFin)} h)${elegido ? '; con raya, la jornada propuesta' : ''}.</p>
       <div class="tabla-horas-marco"><table class="tabla-horas t-tabla">
-        <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${columnas().map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
+        <thead><tr><th scope="col">Hora</th><th scope="col"><span class="visualmente-oculto">Volar</span></th>${cols.map((c) => `<th scope="col">${c.titulo}</th>`).join('')}</tr></thead>
         <tbody>${filas}</tbody>
       </table></div>
     </div>`;

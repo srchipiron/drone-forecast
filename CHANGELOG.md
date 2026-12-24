@@ -35,6 +35,23 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.66.0 · 23-12-2026
+
+- **Sombras reales de los edificios en el simulador de sol.** Marca «Sombras de
+  los edificios» y verás las que caen a cada hora a 150 m a la redonda, con las
+  plantas del Catastro. También te dice a qué horas le da el sol al punto. La
+  altura es aproximada (3 m por planta, se puede cambiar) y no cubre el País
+  Vasco ni Navarra.
+- **Trabajos y «Planificar vuelo» proponen la mejor hora del día,** no la
+  primera que vale: la que tiene menos avisos y, en fotogrametría, la de
+  sombras más cortas.
+- **En los trabajos de fotogrametría se ve la altura del sol** hora a hora: ya
+  se entiende por qué una hora sin viento sale en rojo.
+- **El día de un trabajo enseña tu horario** y dos horas a cada lado, sin la
+  madrugada.
+- **Sin cobertura, lo dice claro:** qué ha pasado y de cuándo es la previsión
+  que estás viendo.
+
 ## 0.65.0 · 23-12-2026
 
 - **Simulador de sol.** Sobre el mapa, el recorrido del sol y la sombra a

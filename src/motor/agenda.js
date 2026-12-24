@@ -56,6 +56,33 @@ export const SALIDA_LIMITES = [4, 12];
 // marca en Ajustes.
 export const LABORABLES = [1, 2, 3, 4, 5];
 export const diaSemana = (clave) => new Date(`${clave}T12:00:00Z`).getUTCDay();
+// Los festivos de toda España (art. 45 del RD 2001/1983 y art. 37.2 del
+// Estatuto de los Trabajadores). Los de cada comunidad y los locales cambian
+// de un sitio a otro y de un año a otro: esos no van.
+const FESTIVOS = { '01-01': 'Año Nuevo', '01-06': 'Reyes', '05-01': 'Día del Trabajo', '08-15': 'la Asunción', '10-12': 'la Fiesta Nacional', '11-01': 'Todos los Santos', '12-06': 'la Constitución', '12-08': 'la Inmaculada', '12-25': 'Navidad' };
+// El Domingo de Pascua (algoritmo gregoriano de Meeus/Butcher).
+function pascua(y) {
+  const a = y % 19;
+  const b = Math.floor(y / 100);
+  const c = y % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return Date.UTC(y, Math.floor(n / 31) - 1, (n % 31) + 1, 12);
+}
+/** El nombre del festivo nacional de una fecha («Navidad»), o null. */
+export function festivo(clave) {
+  if (FESTIVOS[clave.slice(5)]) return FESTIVOS[clave.slice(5)];
+  const viernesSanto = new Date(pascua(Number(clave.slice(0, 4))) - 2 * 86400000).toISOString().slice(0, 10);
+  return clave === viernesSanto ? 'Viernes Santo' : null;
+}
+/** Los festivos que la agenda se salta entre dos fechas (los que caerían en día de trabajo). */
+export function festivosSaltados(ajustes) {
+  const a = ajustesAgenda(ajustes);
+  if (a.festivos || !a.desde || !a.hasta) return [];
+  return fechasEntre(a.desde, a.hasta).filter((c) => festivo(c) && a.laborables.includes(diaSemana(c))).map((clave) => ({ clave, nombre: festivo(clave) }));
+}
 const VOLABLE = new Set(['ok', 'precaucion', 'sin-prevision']);
 const MAX_PERMUTAR = 5;
 
@@ -74,6 +101,8 @@ export function ajustesAgenda(a) {
     jornadaMax: Number.isFinite(j) && j >= JORNADA_LIMITES[0] && j <= JORNADA_LIMITES[1] ? j : JORNADA_MAX,
     // En cuartos de hora («08:15»).
     laborables: Array.isArray(x.laborables) ? [...new Set(x.laborables.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : LABORABLES,
+    // ¿Se trabaja también en festivo? Si no se dice, no.
+    festivos: x.festivos === true,
     salidaOficina: x.salidaOficina !== undefined && x.salidaOficina !== null && x.salidaOficina !== '' && Number.isFinite(o) && o >= SALIDA_LIMITES[0] && o <= SALIDA_LIMITES[1] ? Math.round(o * 4) / 4 : SALIDA_OFICINA,
     // Los días fijados de cada trabajo (por su id): ya hablados con el cliente.
     fijados: Object.fromEntries(
@@ -249,7 +278,7 @@ function vecinoCercano(us, base) {
  * @returns {{dias: object[], sinSitio: object[], conduccion: number, km: number}}
  */
 export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
-  const { base, jornadaMax, salidaOficina, laborables, fijados } = ajustesAgenda(ajustes);
+  const { base, jornadaMax, salidaOficina, laborables, festivos, fijados } = ajustesAgenda(ajustes);
   const trabaja = new Set(laborables);
   // Hoy no se sale antes de ahora (la hora siguiente, por redondear).
   const salidaDe = (u, dia) => (dia === u.hoy ? Math.max(salidaOficina, u.horaAhora + 1) : salidaOficina);
@@ -266,7 +295,7 @@ export function organizarAgenda(lista, ajustes, ahora = Date.now()) {
     const ini = [t.desde, hoy, desde ?? t.desde].sort().at(-1);
     const fin = [t.hasta, hasta ?? t.hasta].sort()[0];
     const enFechas = ini <= fin ? fechasEntre(ini, fin) : [];
-    const dias = enFechas.filter((c) => trabaja.has(diaSemana(c)));
+    const dias = enFechas.filter((c) => trabaja.has(diaSemana(c)) && (festivos || !festivo(c)));
     // Los días fijados (dentro del permiso y desde hoy) van sí o sí, aunque
     // caigan fuera de la agenda o en un día que no se trabaja.
     const fijos = (fijados[t.id] ?? []).filter((c) => c >= hoy && c >= t.desde && c <= t.hasta).slice(0, t.jornadas);

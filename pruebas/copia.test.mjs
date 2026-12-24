@@ -9,7 +9,7 @@ const getafe = { nombre: 'Getafe', zona: 'Madrid', lat: 40.3057, lon: -3.7329 };
 const plan = crearPlan({ ms: AHORA + 86400000, horas: 2, lugar: getafe, zona: 'Europe/Madrid', estado: 'ok', ajustes: { dron: 'mini5pro' } });
 const trabajo = crearTrabajo({ nombre: 'Orto', lugar: getafe, tipo: 'fotogrametria', desde: '2026-11-25', hasta: '2026-11-30', horaInicio: 9, horaFin: 14, jornadas: 2, horasJornada: 2, fraccionable: true, ajustes: {} }, AHORA).trabajo;
 const vuelo = { id: 'v1', ms: AHORA - 86400000, lugar: getafe, dron: 'mini5pro', mision: 'recreativo', valoracion: 'bien', nota: '', prevision: { estado: 'ok' } };
-const datos = { ajustes: { dron: 'mini5pro', altitud: 90 }, lugar: getafe, favoritos: [getafe], diario: [vuelo], planes: [plan], trabajos: [trabajo], pantalla: 'sol', aviso: true, agenda: { base: { nombre: 'Oficina', lat: 36.84, lon: -2.46 }, salidaOficina: 8.5, jornadaMax: 10, laborables: [1, 2, 3, 4, 5, 6], fijados: { t1: ['2026-11-26'] }, desde: '2026-11-25', hasta: '2026-11-30' } };
+const datos = { ajustes: { dron: 'mini5pro', altitud: 90 }, lugar: getafe, favoritos: [getafe], diario: [vuelo], planes: [plan], trabajos: [trabajo], pantalla: 'sol', aviso: true, agenda: { base: { nombre: 'Oficina', lat: 36.84, lon: -2.46 }, festivos: true, salidaOficina: 8.5, jornadaMax: 10, laborables: [1, 2, 3, 4, 5, 6], fijados: { t1: ['2026-11-26'] }, desde: '2026-11-25', hasta: '2026-11-30' } };
 
 test('copia: lo que se exporta vuelve igual al importarlo', () => {
   const texto = crearCopia(datos, { version: '0.45.0', ahora: AHORA });

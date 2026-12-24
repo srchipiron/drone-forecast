@@ -15,7 +15,7 @@ import { leerNovedades, novedadesDesde } from '../motor/novedades.js';
 import { crearCopia, favoritosValidos, leerCopia, lugarValido } from '../motor/copia.js';
 import { MARGEN_DIARIO, MAXIMO_PLANES, NOMBRE_ESTADO, anadirPlan, crearPlan, cuandoPlan, empeora, fasePlan, fijarAjustesPlanes, huecosPlan, icsPlan, planesValidos, puntosPlan, valorarPlan } from '../motor/planificado.js';
 import { construirPrevision, normalizarAjustes, resumenDias } from '../motor/prevision.js';
-import { ajustesAgenda, duracionTexto as duracion, fijarTrabajo, horaReloj, icsAgenda, organizarAgenda, planesDeAgenda, recorridoDia, textoAgenda } from '../motor/agenda.js';
+import { ajustesAgenda, festivosSaltados, duracionTexto as duracion, fijarTrabajo, horaReloj, icsAgenda, organizarAgenda, planesDeAgenda, recorridoDia, textoAgenda } from '../motor/agenda.js';
 import { MAXIMO_TRABAJOS, TIPOS_TRABAJO, combinarPrevisiones, crearTrabajo, organizarTodos, planesDeTrabajo, trabajosValidos } from '../motor/trabajos.js';
 import { MAX_PUNTOS, centroDe, leerTraza, limpiarPuntos, longitudKm, puntosTiempo, zoomParaVer } from '../motor/traza.js';
 import { leerFicheroTraza } from './ficheros.js';
@@ -1763,15 +1763,38 @@ function organizarTrabajos(lista) {
   return { pps, orgs: organizarTodos(listos, Date.now(), otros) };
 }
 
+// Las jornadas que la agenda da a cada trabajo, por su id. Sin fechas de
+// agenda, o si no le encuentra sitio, el trabajo se queda con su propuesta.
+function jornadasDeAgenda(lista, pps) {
+  const a = agendaGuardada();
+  const salida = new Map();
+  if (!lista.length || !agendaLista(a)) return salida;
+  for (const d of calcularAgenda(lista, pps, a).dias)
+    for (const x of d.paradas) {
+      const una = { clave: d.clave, estado: x.estado, motivos: x.motivos, de: horaReloj(x.inicio), a: horaReloj(x.fin), inicio: x.msHora, fin: x.msHora === null ? null : x.msHora + x.horasTocadas * 3600000 };
+      salida.set(x.trabajo.id, [...(salida.get(x.trabajo.id) ?? []), una]);
+    }
+  return salida;
+}
+const estadoAgenda = (js) => ['no', 'precaucion', 'sin-prevision'].filter((e) => js.some((j) => j.estado === e)).map((e) => ({ no: 'imposible', precaucion: 'precaucion', 'sin-prevision': 'pendiente' })[e])[0] ?? 'ok';
+function textoEnAgenda(t, js) {
+  const como = { ok: '', precaucion: ' (con precaución)', no: ' (ya no se puede volar)', 'sin-prevision': ' (aún sin previsión)' };
+  const faltan = t.jornadas - js.length;
+  return `En la agenda: ${listaY(js.map((j) => `${fechaLarga(j.clave)} de ${j.de} a ${j.a}${como[j.estado]}`))}.${faltan > 0 ? ` ${faltan === 1 ? 'Falta 1 jornada' : `Faltan ${faltan} jornadas`} por colocar.` : ''}`;
+}
+
 function pintarTrabajos() {
   if (estado.vista !== 'trabajos') return;
   const lista = trabajosGuardados();
   const planes = planesGuardados();
   const { pps, orgs } = organizarTrabajos(lista);
+  // Con la agenda en marcha manda ella: la ficha dice sus días, no otros.
+  const deAgenda = jornadasDeAgenda(lista, pps);
   $('#lista-trabajos').innerHTML = lista
     .map((t) => {
       const pp = pps.get(t.id);
-      const org = orgs.get(t.id) ?? null;
+      const suyas = deAgenda.get(t.id);
+      const org = orgs.has(t.id) && suyas ? { ...orgs.get(t.id), elegidos: suyas, estado: estadoAgenda(suyas) } : (orgs.get(t.id) ?? null);
       const tipo = MISIONES[t.tipo]?.nombre ?? t.tipo;
       const jornadas = `${t.jornadas === 1 ? `1 jornada de ${t.horasJornada} h` : `${t.jornadas} jornadas de ${t.horasJornada} h, ${t.fraccionable ? 'se pueden partir' : 'seguidas'}`}${t.exclusivo ? ', sin solapar con otros trabajos' : ''}`;
       const cabecera = `<div><strong>${esc(t.nombre)}</strong> · ${esc(t.lugar.nombre)}${t.lugar.forma ? ` <span class="nota">(${esc(textoZona(t.lugar))})</span>` : ''}</div>
@@ -1784,9 +1807,10 @@ function pintarTrabajos() {
       const dias = org.dias
         .map((d) => {
           const k = jornadaDe.get(d.clave);
-          const texto = d.inicio ? `${horaCorta(d.inicio, pp.zona)}–${horaCorta(d.fin, pp.zona).replace(/^00$/, '24')} h` : d.estado === 'sin-prevision' ? 'Sin previsión' : (d.porQue ?? 'Sin vuelo');
+          const parada = suyas && k ? suyas[k - 1] : null;
+          const texto = parada ? `${parada.de}–${parada.a}` : d.inicio ? `${horaCorta(d.inicio, pp.zona)}–${horaCorta(d.fin, pp.zona).replace(/^00$/, '24')} h` : d.estado === 'sin-prevision' ? 'Sin previsión' : (d.porQue ?? 'Sin vuelo');
           const abierto = estado.trabajoDia?.id === t.id && estado.trabajoDia.clave === d.clave;
-          return `<li><button type="button" class="t-dia ${esc(d.estado)}${k ? ' elegido' : ''}${abierto ? ' abierto' : ''}" data-trabajo-dia="${esc(t.id)}" data-clave="${esc(d.clave)}" aria-expanded="${abierto}" aria-label="${esc(diaCorto(d.clave))}: ${esc(texto)}${k ? `, jornada ${k}` : ''}. Ver su previsión"><b>${esc(diaCorto(d.clave))}</b><span>${esc(texto[0].toUpperCase() + texto.slice(1))}</span>${k ? `<em>Jornada ${k}</em>` : ''}</button></li>`;
+          return `<li><button type="button" class="t-dia ${esc(parada?.estado ?? d.estado)}${k ? ' elegido' : ''}${abierto ? ' abierto' : ''}" data-trabajo-dia="${esc(t.id)}" data-clave="${esc(d.clave)}" aria-expanded="${abierto}" aria-label="${esc(diaCorto(d.clave))}: ${esc(texto)}${k ? `, jornada ${k}` : ''}. Ver su previsión"><b>${esc(diaCorto(d.clave))}</b><span>${esc(texto[0].toUpperCase() + texto.slice(1))}</span>${k ? `<em>Jornada ${k}</em>` : ''}</button></li>`;
         })
         .join('');
       // Lo apuntado en «Vuelos planificados» desde este trabajo, y si la
@@ -1794,13 +1818,13 @@ function pintarTrabajos() {
       const apuntados = planes.filter((x) => t.planes.includes(x.id));
       const propuestos = org.elegidos.map((d) => d.inicio).join();
       const cambiado = apuntados.length > 0 && apuntados.map((x) => x.ms).sort((a, b) => a - b).join() !== propuestos;
-      const apuntar = org.elegidos.length && (!apuntados.length || cambiado)
+      const apuntar = !suyas && org.elegidos.length && (!apuntados.length || cambiado)
         ? `<button type="button" class="enlace" data-apuntar-trabajo="${esc(t.id)}">${cambiado ? 'Mover los vuelos a la propuesta nueva' : org.elegidos.length === 1 ? 'Apuntar el vuelo' : `Apuntar los ${org.elegidos.length} vuelos`}</button>`
         : '';
       return `<li class="trabajo e-${esc(org.estado)}">${cabecera}${borrar}
-        <div class="t-propuesta">${esc(textoOrganizado(t, org, pp.zona))}</div>
+        <div class="t-propuesta">${esc(suyas ? textoEnAgenda(t, suyas) : textoOrganizado(t, org, pp.zona))}</div>
         ${apuntados.length ? `<div class="nota">Apuntado en vuelos planificados: ${esc(listaY(apuntados.map((x) => cuandoPlan(x))))}.</div>` : ''}
-        ${cambiado ? '<div class="t-cambio">La previsión ha cambiado: ahora hay mejores días.</div>' : ''}
+        ${cambiado ? `<div class="t-cambio">${suyas ? 'La agenda ha cambiado: vuelve a apuntar sus vuelos.' : 'La previsión ha cambiado: ahora hay mejores días.'}</div>` : ''}
         ${dias ? `<ul class="t-dias" aria-label="Días del permiso: toca uno para ver su previsión">${dias}</ul>` : ''}
         ${estado.trabajoDia?.id === t.id ? previsionDiaTrabajo(t, pp, org, estado.trabajoDia.clave) : ''}
         <div class="acciones-plan">${apuntar}<button type="button" class="enlace" data-editar-trabajo="${esc(t.id)}">Editar</button></div>
@@ -1837,7 +1861,7 @@ const POR_QUE_FUERA = {
   'sin-dias': () => 'su permiso ya terminó o no le quedan días',
   'sin-datos': () => 'aún no ha llegado su previsión',
   'fijado-no-cabe': () => 'su día fijado ya no cabe (pasó su horario o no da tiempo a llegar): suéltalo o cambia la fecha',
-  'sin-laborables': () => 'sus fechas caen en días que no trabajáis (cámbialo en Ajustes → Oficina)',
+  'sin-laborables': () => 'sus fechas caen en días que no trabajáis o en festivo (cámbialo en Ajustes → Oficina)',
 };
 
 function opcionesBase(a) {
@@ -1912,9 +1936,11 @@ function pintarAgenda(lista, pps) {
     .map((x) => `${esc(x.trabajo.nombre)}${x.jornadas > 1 ? ` (${esc(x.jornadas)} jornadas)` : ''}: ${esc(POR_QUE_FUERA[x.porQue](a))}`)
     .join('; ');
   const apuntables = planesDeAgenda(ag).length;
+  const saltados = festivosSaltados(a);
   $('#agenda-plan').innerHTML = `${dias ? `<ol class="ag-dias" aria-label="La agenda, día a día">${dias}</ol>` : `<p class="nota">${esperando ? 'Mirando la previsión…' : 'Ningún trabajo cabe en estas fechas.'}</p>`}
     ${fuera ? `<p class="${ag.sinSitio.every((x) => x.porQue === 'sin-datos') ? 'nota' : 'ag-fuera'}">Sin sitio en la agenda: ${fuera}.</p>` : ''}
     ${dias ? `<p class="nota">${ag.dias.length === 1 ? '1 día' : `${ag.dias.length} días`} de trabajo${ag.conduccion ? `, ${duracion(ag.conduccion)} de coche en total${ag.dias.length > 1 ? ` (${duracion(ag.conduccionMedia)} de media al día)` : ''}` : ''}. Se vuelve a organizar con cada previsión nueva.</p>` : ''}
+    ${saltados.length ? `<p class="nota">Me salto ${saltados.length === 1 ? 'el festivo' : 'los festivos'}: ${esc(listaY(saltados.map((f) => `${diaCorto(f.clave)} (${f.nombre})`)))}. Los de tu comunidad o tu pueblo no los sé.</p>` : ''}
     ${dias ? `<div class="acciones-plan">${apuntables ? `<button type="button" class="enlace" data-accion="agenda-apuntar">Apuntar ${apuntables === 1 ? 'el vuelo' : `los ${apuntables} vuelos`} en vuelos planificados</button>` : ''}<button type="button" class="enlace" data-accion="agenda-compartir">Compartir</button>${icsAgenda(ag, a) ? '<button type="button" class="enlace" data-accion="agenda-calendario">Al calendario</button>' : ''}</div>` : ''}`;
   pintarMapaAgenda(ag, a);
 }
@@ -1988,7 +2014,7 @@ function textoLaborables(ds) {
   return listaY(orden.map((d) => NOMBRE_DIA[d]));
 }
 function textoOficina(a) {
-  const jornada = `${textoLaborables(a.laborables)}, jornadas de hasta ${String(a.jornadaMax).replace('.', ',')} h`;
+  const jornada = `${textoLaborables(a.laborables)}${a.festivos ? ' y festivos' : ''}, jornadas de hasta ${String(a.jornadaMax).replace('.', ',')} h`;
   return a.base ? `Saliendo de ${a.base.nombre || 'la oficina'} a las ${horaATexto(a.salidaOficina)} · ${jornada}` : `Sin oficina: cada día empieza en el primer trabajo · ${jornada}`;
 }
 
@@ -2033,6 +2059,7 @@ function pintarOficina() {
   $('#of-nombre').disabled = !a.base;
   $('#of-salida').value = horaATexto(a.salidaOficina);
   $('#of-jornada').value = String(a.jornadaMax);
+  $('#of-festivos').checked = a.festivos;
   for (const c of document.querySelectorAll('#of-dias input')) c.checked = a.laborables.includes(Number(c.value));
   $('#oficina-actual').textContent = `${textoOficina(a)}.`;
   // El mapa, con la oficina marcada (o en el lugar de la previsión, para
@@ -2070,7 +2097,7 @@ function guardarOficina(e) {
   // Sin ningún día marcado no se podría organizar nada: se queda lo de antes.
   const marcados = [...document.querySelectorAll('#of-dias input:checked')].map((c) => Number(c.value));
   const laborables = marcados.length ? marcados : antes.laborables;
-  almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base, salidaOficina, laborables, jornadaMax: Number.isFinite(jornadaMax) ? jornadaMax : antes.jornadaMax }));
+  almacen.guardarAgenda(ajustesAgenda({ ...almacen.agenda(), ...antes, base, salidaOficina, laborables, festivos: $('#of-festivos').checked, jornadaMax: Number.isFinite(jornadaMax) ? jornadaMax : antes.jornadaMax }));
   navigator.storage?.persist?.().catch(() => {});
   pintarOficina();
 }
@@ -3328,7 +3355,7 @@ function enlazar() {
   $('#form-plan').addEventListener('submit', guardarPlan);
   $('#form-trabajo').addEventListener('submit', guardarTrabajo);
   $('#form-agenda').addEventListener('submit', guardarAgenda);
-  for (const id of ['#of-lugar', '#of-nombre', '#of-salida', '#of-jornada', '#of-dias']) $(id).addEventListener('change', guardarOficina);
+  for (const id of ['#of-lugar', '#of-nombre', '#of-salida', '#of-jornada', '#of-dias', '#of-festivos']) $(id).addEventListener('change', guardarOficina);
   $('#form-agenda').addEventListener('input', () => ($('#ag-error').textContent = ''));
   $('#fichero-copia').addEventListener('change', (e) => importarCopia(e.target.files?.[0]));
   $('#trab-jornadas').addEventListener('change', pintarFraccionable);

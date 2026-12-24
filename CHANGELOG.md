@@ -35,6 +35,15 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.70.0 · 24-12-2026
+
+- **La ficha de cada trabajo y la agenda ya dicen lo mismo:** con la agenda en
+  marcha, la ficha enseña los días y horas que le ha dado la agenda. Antes
+  hacía su propia cuenta y podía proponer otros días, incluso un domingo.
+- **La agenda se salta los festivos nacionales** (Navidad, Año Nuevo, Reyes,
+  Viernes Santo…) y te dice cuáles. Si los trabajas, márcalo en Ajustes →
+  Oficina; un día fijado va igual. Los de tu comunidad y los locales no los sabe.
+
 ## 0.69.0 · 24-12-2026
 
 - **La agenda elige la mejor hora, no la primera:** en fotogrametría espera a

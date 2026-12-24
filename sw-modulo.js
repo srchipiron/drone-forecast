@@ -7,7 +7,7 @@
 // Chrome solo compara este fichero, no lo que importa. Sin ella era idéntico
 // siempre y la app se quedaba para siempre en la versión con la que se instaló.
 
-import './sw.js?v=0.69.0';
+import './sw.js?v=0.70.0';
 import { ETIQUETA, comprobarAvisos } from './src/app/aviso.js';
 
 self.addEventListener('periodicsync', (e) => {

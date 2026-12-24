@@ -1012,6 +1012,9 @@ try {
   assert.match(await page.textContent('#oficina-actual'), / de lunes a sábado, /);
   await page.check('#of-dias input[value="0"]');
   assert.match(await page.textContent('#oficina-actual'), / todos los días, /);
+  // Y los festivos: la prueba no depende de si hoy es Navidad.
+  await page.check('#of-festivos');
+  assert.match(await page.textContent('#oficina-actual'), / todos los días y festivos, /);
   for (const d of ['0', '1', '2', '3', '4', '5']) await page.uncheck(`#of-dias input[value="${d}"]`);
   await page.locator('#of-dias input[value="6"]').click();
   assert.ok(await page.isChecked('#of-dias input[value="6"]'), 'el último día no se deja quitar');
@@ -1034,6 +1037,12 @@ try {
   assert.equal(await page.locator('#form-agenda').isVisible(), false, 'organizada, el formulario se pliega');
   assert.equal(await page.locator('#agenda-plan .ag-parada').count(), 2, 'los dos trabajos, en la agenda');
   assert.match(await page.textContent('#agenda-plan .ag-parada'), /^\d\d:\d\d–\d\d:\d\d (Normal|Los dos)/);
+  // La ficha de cada trabajo dice lo mismo que la agenda.
+  const primera = (await page.textContent('#agenda-plan .ag-hora')).split('–');
+  const fichas = await page.locator('#lista-trabajos .t-propuesta').allTextContents();
+  assert.ok(fichas.every((t) => t.startsWith('En la agenda: ')), fichas.join(' | '));
+  assert.ok(fichas.some((t) => t.includes(`de ${primera[0]} a ${primera[1]}`)), `${primera} · ${fichas.join(' | ')}`);
+  assert.equal(await page.locator('[data-apuntar-trabajo]').count(), 0, 'se apunta desde la agenda');
   const lineaDia = await page.textContent('#agenda-plan .ag-dia > .nota');
   assert.match(lineaDia, /^Sales a las \d\d:\d\d, vuelves sobre las \d\d:\d\d.* · jornada de \d/);
   assert.ok(lineaDia.match(/Sales a las (\d\d:\d\d)/)[1] >= '08:30', `no antes de la hora de la oficina: ${lineaDia}`);

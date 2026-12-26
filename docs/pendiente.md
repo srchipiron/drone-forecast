@@ -1,8 +1,9 @@
 # Pendiente
 
-La lista de la mejora diaria (`.claude/commands/mejorar.md`). Se hace la
-**primera sin marcar**, una por día. Javi puede reordenarla, tacharla o
-añadir líneas desde el móvil: el orden es suyo.
+La lista de mejoras de la skill `mejorar`
+(`.claude/skills/mejorar/SKILL.md`). Se hace la **primera sin marcar**, de
+una en una. Javi puede reordenarla, tacharla o añadir líneas desde el móvil:
+el orden es suyo.
 
 Formato: `- [ ]` pendiente, `- [x]` hecha (con la versión), `- [~]`
 bloqueada (con el motivo, y se pasa a la siguiente).
@@ -46,7 +47,7 @@ bloqueada (con el motivo, y se pasa a la siguiente).
   encima las zonas UAS que devuelve ENAIRE para la vista (consulta por
   rectángulo en vez de por punto), con su color por tipo. Sin librerías: SVG
   encima de las teselas.
-- [ ] ~~**Autonomía estimada**~~ — **descartada** (18-11-2026): los
+- [~] ~~**Autonomía estimada**~~ — **descartada** (18-11-2026): los
   fabricantes dicen que con frío y viento la batería dura menos, pero ninguno
   publica cuánto (ni DJI, ni Autel, ni Skydio, ni Parrot). Un «te quedan
   22 min» inventado es peor que nada en un trabajo; el aviso de frío del

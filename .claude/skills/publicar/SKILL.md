@@ -26,7 +26,9 @@ npm test
 PLAYWRIGHT_CHROME=$(ls /opt/pw-browsers/chromium-*/chrome-linux*/chrome | head -1) npm run test:ui
 ```
 
-La ruta es la del contenedor de Claude. Si no hay navegador, dilo en el PR.
+La ruta es la del contenedor de Claude, y hace falta: sin ella arranca otro
+navegador y la prueba falla en «el instalador no ha avisado» aunque la app
+esté bien. Si no hay navegador, dilo en el PR.
 
 ## 3. PR
 

@@ -1153,11 +1153,35 @@ try {
   await page.locator('[data-accion="volado"]').click();
   await page.locator('#dlg-vuelo input[value="regular"]').check();
   await page.fill('#txt-vuelo', 'Rachas en la cresta <b>');
+  // El viento que marcaba el mando, en la unidad de Ajustes; uno imposible, no.
+  assert.equal(await page.textContent('#vuelo-unidad'), await page.evaluate(() => ({ kmh: 'km/h', ms: 'm/s', kn: 'nudos' })[JSON.parse(localStorage.getItem('drone-forecast:ajustes'))?.unidades ?? 'kmh']));
+  await page.fill('#vuelo-viento', '900');
+  await page.locator('#form-vuelo button[type="submit"]').click();
+  assert.match(await page.textContent('#vuelo-error'), /¿Seguro que el viento era de 900/);
+  await page.fill('#vuelo-viento', '18');
   await page.locator('#form-vuelo button[type="submit"]').click();
   await page.locator('#diario .lista-vuelos li').first().waitFor();
   assert.equal(await page.locator('[data-vista="diario"]').getAttribute('aria-selected'), 'true', 'al guardar te lleva al diario');
   assert.match(await page.textContent('#diario .lista-vuelos'), /Getafe<img[^]*Regular[^]*«Rachas en la cresta <b>»/);
   assert.match(await page.textContent('#diario-cuenta'), /\(1\)/);
+  assert.match(await page.textContent('#diario .lista-vuelos'), /medido 18(\.0)? /);
+  assert.match(await page.textContent('#diario .viento-medido'), /^Viento medido en 1 vuelo: con 4 más/);
+  // Con cinco, dice cuánto se equivoca, también donde se decide si volar.
+  const guardado1 = await page.evaluate(() => {
+    const d = localStorage.getItem('drone-forecast:diario');
+    const e = JSON.parse(d)[0];
+    localStorage.setItem('drone-forecast:diario', JSON.stringify([1, 2, 3, 4, 5].map((k) => ({ ...e, id: `m${k}`, vientoMedido: e.prevision.vientoAlt + 2 }))));
+    return d;
+  });
+  await page.reload();
+  await page.locator('#ahora .viento-tuyo').waitFor();
+  assert.match(await page.textContent('#ahora .viento-tuyo'), /^En tus 5 vuelos medidos sopló .+ más de lo previsto\.$/);
+  await page.locator('[data-vista="diario"]').click();
+  assert.match(await page.textContent('#diario .viento-medido'), /sopló .+ más de lo previsto\. Lo normal es que se aparte /);
+  if (process.env.CAPTURA_DIARIO) await page.screenshot({ path: process.env.CAPTURA_DIARIO });
+  await page.evaluate((d) => localStorage.setItem('drone-forecast:diario', d), guardado1);
+  await page.reload();
+  await page.locator('[data-vista="diario"]').click();
   assert.match(await page.textContent('#diario .resumen-diario'), /1 vuelo: 0 bien · 1 regular · 0 mal/);
   const descarga = page.waitForEvent('download');
   await page.locator('[data-accion="exportar-diario"]').click();

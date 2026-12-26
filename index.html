@@ -409,6 +409,10 @@
         <label class="casilla"><input type="radio" name="valoracion" value="regular"> Regular</label>
         <label class="casilla"><input type="radio" name="valoracion" value="mal"> Mal</label>
       </fieldset>
+      <label class="nota-vuelo"><span>Viento que marcaba el mando a tu altura, en <span id="vuelo-unidad">km/h</span> (opcional)</span>
+        <input id="vuelo-viento" type="number" min="0" step="any" inputmode="decimal" autocomplete="off">
+      </label>
+      <p class="nota">Lo normal, no la racha más fuerte. Con cinco vuelos te digo cuánto se equivoca la previsión contigo.</p>
       <label class="nota-vuelo">Nota (opcional)
         <textarea id="txt-vuelo" rows="3" maxlength="500" placeholder="Rachas en la cresta, el dron derivaba…"></textarea>
       </label>

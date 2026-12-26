@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COLUMNAS_CSV, MAXIMO_ENTRADAS, anadirEntrada, crearEntrada, diarioCSV, diarioValido, resumenDiario } from '../src/motor/diario.js';
+import { COLUMNAS_CSV, MAXIMO_ENTRADAS, anadirEntrada, crearEntrada, diarioCSV, diarioValido, resumenDiario, vientoMedidoFrentePrevisto } from '../src/motor/diario.js';
 import { graficaDia } from '../src/motor/grafica.js';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
@@ -62,7 +62,7 @@ test('gráfica: un hueco en los datos corta la línea', () => {
 });
 
 test('CSV: cabecera, «;» y coma decimal, fecha en la zona pedida, avisos en palabras', () => {
-  const e = crearEntrada(p, p.actual, { nombre: 'Getafe', ...LUGAR }, { valoracion: 'regular', nota: 'rachas', ms: Date.UTC(2026, 10, 18, 8, 5) });
+  const e = crearEntrada(p, p.actual, { nombre: 'Getafe', ...LUGAR }, { valoracion: 'regular', nota: 'rachas', vientoMedido: 7.25, ms: Date.UTC(2026, 10, 18, 8, 5) });
   const texto = diarioCSV([e], 'Europe/Madrid');
   assert.ok(texto.startsWith('\uFEFF'), 'BOM: sin él Excel lee mal los acentos');
   assert.ok(texto.endsWith('\r\n'));
@@ -75,8 +75,9 @@ test('CSV: cabecera, «;» y coma decimal, fecha en la zona pedida, avisos en pa
   assert.equal(c[3], LUGAR.lat.toFixed(5).replace('.', ','));
   assert.equal(c[5], 'DJI Flip');
   assert.equal(c[9], e.prevision.vientoAlt.toFixed(1).replace('.', ','));
-  assert.ok(c[13].split(', ').includes('viento'), c[13]);
-  assert.deepEqual(c.slice(14), ['Regular', 'rachas']);
+  assert.equal(c[11], '7,3', 'el viento medido');
+  assert.ok(c[14].split(', ').includes('viento'), c[14]);
+  assert.deepEqual(c.slice(15), ['Regular', 'rachas']);
   assert.equal(diarioCSV([], 'Europe/Madrid'), `\uFEFF${COLUMNAS_CSV.join(';')}\r\n`);
 });
 
@@ -99,4 +100,18 @@ test('CSV: el texto de fuera no rompe columnas ni se ejecuta como fórmula', () 
   // Sin datos de previsión, celdas vacías (no «NaN» ni «undefined»).
   const vacio = diarioCSV([{ ...base, prevision: { estado: 'ok' } }], 'UTC').split('\r\n')[1];
   assert.doesNotMatch(vacio, /NaN|undefined|null/);
+});
+
+test('diario: con cinco vuelos medidos dice cuánto se equivoca el viento, y un dato loco no lo mueve', () => {
+  const v = (previsto, vientoMedido) => ({ prevision: { vientoAlt: previsto }, vientoMedido });
+  const cuatro = [v(5, 6), v(5, 6.5), v(8, 9), v(3, 4)];
+  assert.deepEqual(vientoMedidoFrentePrevisto(cuatro), { n: 4, faltan: 1, sesgo: null, error: null });
+  assert.deepEqual(vientoMedidoFrentePrevisto([...cuatro, v(5, 38)]), { n: 5, faltan: 0, sesgo: 1, error: 1 });
+  // Para los dos lados por igual: sin sesgo, pero con error.
+  const r = vientoMedidoFrentePrevisto([v(5, 7), v(5, 3), v(5, 5), v(5, 7), v(5, 3)]);
+  assert.deepEqual([r.sesgo, r.error], [0, 2]);
+  // Sin medir, sin previsión o con basura (una copia editada), no cuenta. Cero, sí.
+  assert.equal(vientoMedidoFrentePrevisto([v(5, null), v(null, 5), v(5, '6'), v(5, 400), v(5, undefined), v(1, 0)]).n, 1);
+  const crear = (vientoMedido) => crearEntrada(p, p.actual, LUGAR, { valoracion: 'bien', ms: 1, vientoMedido }).vientoMedido;
+  assert.deepEqual([crear(6), crear(undefined), crear(NaN), crear(400), crear(-1)], [6, null, null, null, null]);
 });

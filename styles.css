@@ -1043,6 +1043,10 @@ dialog h3 { font-family: var(--letra); font-size: 1.1rem; font-weight: 700; marg
 
 .nota-vuelo { display: grid; gap: 0.35rem; font-size: 0.8rem; color: var(--suave); margin-bottom: 0.85rem; }
 
+.nota-vuelo input { width: 100%; }
+
+.viento-medido { margin: 0.6rem 0; }
+
 .nota-vuelo textarea { width: 100%; color: var(--texto); background: var(--tarjeta-2); border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.6rem; }
 
 /* ── Fotogrametría y simulador de sol ────────────────────────────── */

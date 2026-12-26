@@ -7,7 +7,7 @@ import { sentidoDeslizar } from '../motor/gestos.js';
 import { textoCompartir } from '../motor/compartir.js';
 import { informeDiagnostico } from '../motor/diagnostico.js';
 import { alturasZona, aplica, valorarZonas } from '../motor/enaire.js';
-import { VALORACIONES, anadirEntrada, crearEntrada, diarioCSV, diarioValido, resumenDiario } from '../motor/diario.js';
+import { VALORACIONES, anadirEntrada, crearEntrada, MEDIDO_MAXIMO, SESGO_NOTABLE, diarioCSV, diarioValido, resumenDiario, vientoMedidoFrentePrevisto } from '../motor/diario.js';
 import { graficaDia } from '../motor/grafica.js';
 import { DRONES } from '../motor/drones.js';
 import { MISIONES, MODOS } from '../motor/misiones.js';
@@ -21,7 +21,7 @@ import { MAX_PUNTOS, centroDe, leerTraza, limpiarPuntos, longitudKm, puntosTiemp
 import { leerFicheroTraza } from './ficheros.js';
 import { crearRutasUI } from './rutas.js';
 import { crearSolUI } from './sol.js';
-import { fmtHora as hora, fmtViento } from '../motor/unidades.js';
+import { UNIDADES, fmtHora as hora, fmtViento } from '../motor/unidades.js';
 import { umbralesViento } from '../motor/veredicto.js';
 import { RACHA_NO, RACHA_PRECAUCION, VIENTO_NO, VIENTO_PRECAUCION } from '../motor/moto.js';
 import { perfilViento } from '../motor/viento.js';
@@ -520,6 +520,13 @@ const umbrales = (p) => (p.ajustes.uso === 'moto' ? { comodo: VIENTO_PRECAUCION,
 
 // El viento y las rachas de ahora frente al límite, en dos barras. Con
 // atributos y no estilos: la CSP no deja estilos en línea.
+// Donde se decide, si tus vuelos dicen que aquí se queda corta o larga. No
+// corrige el semáforo: son pocos vuelos y cada sitio es distinto.
+function notaMedido(u) {
+  const m = vientoMedidoFrentePrevisto(diarioValido(almacen.diario()));
+  return m.faltan || Math.abs(m.sesgo) < SESGO_NOTABLE ? '' : `<p class="nota viento-tuyo">En tus ${m.n} vuelos medidos sopló ${esc(masOMenos(m, u))}.</p>`;
+}
+
 function vientosAhora(h, p) {
   const { comodo, limite } = umbrales(p);
   const u = p.ajustes.unidades;
@@ -536,7 +543,7 @@ function vientosAhora(h, p) {
   };
   const filas = fila(`Viento a ${moto ? 10 : p.ajustes.altitud} m`, h.vientoAlt, estadoDe('viento'), comodo, limite) + fila('Rachas', h.rachaAlt, estadoDe('rachas'), moto ? RACHA_PRECAUCION : limite * 0.8, limiteRacha);
   if (!filas) return '';
-  return `<ul class="vientos">${filas}<li><p class="nota">${moto ? `Raya larga: mejor no salir (viento ${esc(fmtViento(limite, u))}, rachas ${esc(fmtViento(limiteRacha, u))}). Raya corta: precaución.` : `La raya larga es el límite de tu dron: ${esc(fmtViento(limite, u))}. La corta, hasta donde vas cómodo.`}</p></li></ul>`;
+  return `<ul class="vientos">${filas}<li><p class="nota">${moto ? `Raya larga: mejor no salir (viento ${esc(fmtViento(limite, u))}, rachas ${esc(fmtViento(limiteRacha, u))}). Raya corta: precaución.` : `La raya larga es el límite de tu dron: ${esc(fmtViento(limite, u))}. La corta, hasta donde vas cómodo.`}</p>${moto ? '' : notaMedido(u)}</li></ul>`;
 }
 
 function pintarAhora(p) {
@@ -1365,6 +1372,16 @@ function fecha(ms) {
   return new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(ms));
 }
 
+// Lo que se equivoca la previsión del viento en los vuelos medidos.
+const masOMenos = (m, u) => `${fmtViento(Math.abs(m.sesgo), u)} ${m.sesgo > 0 ? 'más' : 'menos'} de lo previsto`;
+function textoMedido(diario, u) {
+  const m = vientoMedidoFrentePrevisto(diario);
+  if (!m.n) return 'Apunta al guardar un vuelo el viento que marcaba el mando y te diré cuánto se equivoca la previsión contigo.';
+  if (m.faltan) return `Viento medido en ${m.n} ${m.n === 1 ? 'vuelo' : 'vuelos'}: con ${m.faltan} más te digo cuánto se equivoca la previsión.`;
+  const normal = `Lo normal es que se aparte ${fmtViento(m.error, u)}.`;
+  return Math.abs(m.sesgo) < SESGO_NOTABLE ? `En tus ${m.n} vuelos medidos, la previsión del viento no tira ni a más ni a menos. ${normal}` : `En tus ${m.n} vuelos medidos sopló ${masOMenos(m, u)}. ${normal}`;
+}
+
 function pintarDiario() {
   // Oculto no se pinta (lee y valida todo el diario): al abrir la pestaña, sí.
   if (estado.vista !== 'diario') return;
@@ -1386,13 +1403,14 @@ function pintarDiario() {
   const u = estado.ajustes.unidades;
   $('#diario-cuerpo').innerHTML = `
     <ul class="resumen-diario">${filas}</ul>
+    <p class="viento-medido">${esc(textoMedido(diario, u))}</p>
     <ol class="lista-vuelos">${diario
       .slice(0, 30)
       .map(
         (e) => `<li>
           <div><strong>${esc(fecha(e.ms))}</strong> · ${esc(e.lugar.nombre)} ${chipEstado(e.prevision.estado, NOMBRE_ESTADO[e.prevision.estado] ?? '—')}
             <span class="valoracion-${esc(e.valoracion)}">${esc(VALORACIONES[e.valoracion])}</span></div>
-          <div class="nota">${esc(e.dron)} · ${esc(e.altitud)} m · viento ${esc(fmtViento(e.prevision.vientoAlt, u))} · rachas ${esc(fmtViento(e.prevision.rachaAlt, u))}${e.nota ? ` · «${esc(e.nota)}»` : ''}</div>
+          <div class="nota">${esc(e.dron)} · ${esc(e.altitud)} m · viento ${esc(fmtViento(e.prevision.vientoAlt, u))} · rachas ${esc(fmtViento(e.prevision.rachaAlt, u))}${Number.isFinite(e.vientoMedido) ? ` · <b>medido ${esc(fmtViento(e.vientoMedido, u))}</b>` : ''}${e.nota ? ` · «${esc(e.nota)}»` : ''}</div>
           <button type="button" class="icono borrar" data-borrar-vuelo="${esc(e.id)}" aria-label="Borrar este vuelo">✕</button>
         </li>`,
       )
@@ -1411,6 +1429,7 @@ function abrirVuelo(ms) {
   estado.vueloPlan = null;
   $('#vuelo-prevision').textContent = `La app decía: ${ESTADOS[h.estado].texto.toLowerCase()} · viento ${fmtViento(h.vientoAlt, p.ajustes.unidades)} · rachas ${fmtViento(h.rachaAlt, p.ajustes.unidades)}`;
   $('#form-vuelo').reset();
+  $('#vuelo-unidad').textContent = UNIDADES[estado.ajustes.unidades].nombre;
   $('#dlg-vuelo').showModal();
 }
 
@@ -1435,6 +1454,7 @@ function abrirVueloPlan(id) {
     h.estado === 'sin-dato' ? 'La previsión de esas horas ya no está.' : `La app decía: ${ESTADOS[h.estado].texto.toLowerCase()} · viento ${fmtViento(h.vientoAlt, u)} · rachas ${fmtViento(h.rachaAlt, u)}`
   }`;
   $('#form-vuelo').reset();
+  $('#vuelo-unidad').textContent = UNIDADES[estado.ajustes.unidades].nombre;
   if (plan.nota) $('#txt-vuelo').value = plan.nota;
   $('#dlg-vuelo').showModal();
 }
@@ -1659,7 +1679,11 @@ function guardarVuelo(e) {
   const h = vp ? vp.h : p?.horas.find((x) => x.ms === estado.vueloMs);
   const valoracion = new FormData($('#form-vuelo')).get('valoracion');
   if (!h || !valoracion) return;
-  const entrada = crearEntrada(p, h, vp ? vp.lugar : estado.lugar, { valoracion, nota: $('#txt-vuelo').value, ms: vp ? vp.ms : Date.now() });
+  const escrito = $('#vuelo-viento').value;
+  const unidad = UNIDADES[estado.ajustes.unidades];
+  const vientoMedido = escrito === '' ? null : Number(escrito) / unidad.factor;
+  if (vientoMedido !== null && !(vientoMedido >= 0 && vientoMedido <= MEDIDO_MAXIMO)) return void ($('#vuelo-error').textContent = `¿Seguro que el viento era de ${escrito} ${unidad.nombre}? Míralo: va en ${unidad.nombre}.`);
+  const entrada = crearEntrada(p, h, vp ? vp.lugar : estado.lugar, { valoracion, nota: $('#txt-vuelo').value, ms: vp ? vp.ms : Date.now(), vientoMedido });
   if (!almacen.guardarDiario(anadirEntrada(diarioValido(almacen.diario()), entrada))) return void ($('#vuelo-error').textContent = NO_CABE);
   if (vp) {
     // Apuntado: el plan ya ha cumplido.

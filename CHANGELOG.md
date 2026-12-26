@@ -35,6 +35,15 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.71.0 · 26-12-2026
+
+- **¿Cuánto se equivoca el viento contigo?** Al apuntar un vuelo puedes poner
+  el viento que marcaba el mando. Con cinco vuelos medidos, el diario te dice
+  si sopla más o menos de lo previsto y cuánto suele fallar.
+- **Y te lo recuerda antes de volar:** si en tus vuelos sopla de más o de menos,
+  sale bajo las barras del viento. El semáforo no cambia por eso.
+- El viento medido va también en la hoja de cálculo (CSV) y en la copia.
+
 ## 0.70.0 · 24-12-2026
 
 - **La ficha de cada trabajo y la agenda ya dicen lo mismo:** con la agenda en

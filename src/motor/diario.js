@@ -7,14 +7,24 @@ import { fechaPosible } from './unidades.js';
 
 export const VALORACIONES = { bien: 'Bien', regular: 'Regular', mal: 'Mal' };
 export const MAXIMO_ENTRADAS = 500;
+// Más de 40 m/s (144 km/h) no es un viento con el que se haya volado: es que
+// se ha escrito en otra unidad.
+export const MEDIDO_MAXIMO = 40;
+const medidoValido = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MEDIDO_MAXIMO ? v : null);
+// Con menos vuelos, un día raro (un valle, una térmica) decide él solo.
+export const MEDIDOS_MINIMO = 5;
+// Medio metro por segundo (2 km/h): el mando marca de uno en uno o de dos en
+// dos km/h, y por debajo de eso no hay diferencia que valga.
+export const SESGO_NOTABLE = 0.5;
 
 /**
  * @param {object} p  construirPrevision()
  * @param {object} h  la hora volada (de p.horas)
  * @param {{nombre: string, lat: number, lon: number}} lugar
- * @param {{valoracion: string, nota: string, ms: number}} vuelo
+ * @param {{valoracion: string, nota: string, ms: number, vientoMedido?: number|null}} vuelo
+ *   vientoMedido: el que marcaba el mando a la altura de vuelo, en m/s
  */
-export function crearEntrada(p, h, lugar, { valoracion, nota = '', ms }) {
+export function crearEntrada(p, h, lugar, { valoracion, nota = '', ms, vientoMedido = null }) {
   if (!(valoracion in VALORACIONES)) throw new Error(`valoración desconocida: ${valoracion}`);
   return {
     id: `${ms}-${Math.round(lugar.lat * 1e4)}-${Math.round(lugar.lon * 1e4)}`,
@@ -33,6 +43,7 @@ export function crearEntrada(p, h, lugar, { valoracion, nota = '', ms }) {
       // Los factores que no estaban en verde, para saber por qué avisaba.
       avisos: h.factores.filter((f) => f.estado === 'precaucion' || f.estado === 'no').map((f) => f.id),
     },
+    vientoMedido: medidoValido(vientoMedido),
     valoracion,
     nota: String(nota).slice(0, 500),
   };
@@ -54,6 +65,26 @@ export function resumenDiario(diario) {
     fila.total++;
   }
   return tabla;
+}
+
+const mediana = (xs) => {
+  const o = [...xs].sort((a, b) => a - b);
+  const k = o.length >> 1;
+  return o.length % 2 ? o[k] : (o[k - 1] + o[k]) / 2;
+};
+
+/**
+ * Lo que se equivoca la previsión del viento en tus vuelos medidos. La
+ * mediana, no la media: un solo dato mal escrito no la mueve.
+ * @returns {{n: number, faltan: number, sesgo: number|null, error: number|null}}
+ *   sesgo: medido menos previsto (m/s; positivo, sopló más); error: lo que se
+ *   aparta normalmente, para un lado o para otro. null si aún hay pocos.
+ */
+export function vientoMedidoFrentePrevisto(diario) {
+  const difs = diario.filter((e) => medidoValido(e?.vientoMedido) !== null && Number.isFinite(e.prevision?.vientoAlt)).map((e) => e.vientoMedido - e.prevision.vientoAlt);
+  const n = difs.length;
+  if (n < MEDIDOS_MINIMO) return { n, faltan: MEDIDOS_MINIMO - n, sesgo: null, error: null };
+  return { n, faltan: 0, sesgo: mediana(difs), error: mediana(difs.map(Math.abs)) };
 }
 
 // Lo leído del almacenamiento son datos: se descartan las entradas rotas.
@@ -94,7 +125,7 @@ const NOMBRE_AVISO = {
   consenso: 'desacuerdo entre modelos',
 };
 
-export const COLUMNAS_CSV = ['Fecha', 'Hora', 'Lugar', 'Latitud', 'Longitud', 'Dron', 'Misión', 'Altura (m)', 'Previsión', 'Viento (m/s)', 'Rachas (m/s)', 'Kp', 'Satélites', 'Avisos', 'Valoración', 'Nota'];
+export const COLUMNAS_CSV = ['Fecha', 'Hora', 'Lugar', 'Latitud', 'Longitud', 'Dron', 'Misión', 'Altura (m)', 'Previsión', 'Viento (m/s)', 'Rachas (m/s)', 'Viento medido (m/s)', 'Kp', 'Satélites', 'Avisos', 'Valoración', 'Nota'];
 
 // Una celda de texto. Separador «;» y coma decimal: es lo que esperan Excel y
 // Hojas de cálculo en español (con «,» meterían todo en una columna). El
@@ -138,6 +169,7 @@ export function diarioCSV(diario, zona) {
         celdaTexto(NOMBRE_ESTADO[pr.estado] ?? pr.estado),
         celdaNumero(pr.vientoAlt, 1),
         celdaNumero(pr.rachaAlt, 1),
+        celdaNumero(medidoValido(e.vientoMedido), 1),
         celdaNumero(pr.kp, 1),
         celdaNumero(pr.sats, 0),
         celdaTexto((Array.isArray(pr.avisos) ? pr.avisos : []).map((a) => NOMBRE_AVISO[a] ?? a).join(', ')),

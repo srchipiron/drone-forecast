@@ -6,7 +6,7 @@
 import { partesLocales } from './unidades.js';
 import { MODOS } from './misiones.js';
 import { limpiarPuntos } from './traza.js';
-import { aunSirve, mejorTramo, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
+import { aunSirve, hastaCuando, mejorTramo, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
 
 const HORA = 3600000;
 const RANGO = { ok: 0, precaucion: 1 };
@@ -224,7 +224,8 @@ export function combinarPrevisiones(lista, ahora = Date.now()) {
     });
   const horas = dias.flatMap((d) => d.horas);
   // Los otros drones se calcularon solo con el primer punto: fuera.
-  return { ...primera, horas, dias, actual: horas.find((h) => ahora >= h.ms && ahora < h.ms + HORA) ?? null, proxima: proximaVentana(dias), otrosDrones: [], ventanasDrones: [], puntos: lista.length };
+  const actual = horas.find((h) => ahora >= h.ms && ahora < h.ms + HORA) ?? null;
+  return { ...primera, horas, dias, actual, proxima: proximaVentana(dias), hasta: hastaCuando(horas, actual), otrosDrones: [], ventanasDrones: [], puntos: lista.length };
 }
 
 /**

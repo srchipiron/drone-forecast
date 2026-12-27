@@ -14,7 +14,7 @@ import { misionActiva } from './misiones.js';
 import { antiguedadDias, contarVisibles } from './satelites.js';
 import { irradianciaPanel } from './irradiancia.js';
 import { evaluarHora } from './veredicto.js';
-import { aunSirve, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
+import { aunSirve, hastaCuando, mejorVentana, porQueNo, proximaVentana } from './ventanas.js';
 import { mezclaRachas, mezclaViento, nivelesConMezcla, pendienteViento, rachaEnAltura, vientoEnAltura } from './viento.js';
 
 export const AJUSTES_INICIALES = {
@@ -310,6 +310,8 @@ export function construirPrevision({ meteo, consenso = meteo.consenso ?? new Map
     actual,
     // La primera ventana verde de aquí en adelante (o ámbar, si no hay verde).
     proxima: proximaVentana(dias),
+    // Hasta cuándo aguanta lo de ahora, y qué lo estropea.
+    hasta: hastaCuando(horas, actual),
     otrosDrones,
     ventanasDrones,
     satelitesDisponibles: sats.length > 0,

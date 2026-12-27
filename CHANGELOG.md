@@ -35,6 +35,13 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.72.0 · 27-12-2026
+
+- **Hasta qué hora aguanta esto:** el cartel de arriba te dice cuándo empeora y
+  por qué: «Así hasta las 13:00; luego, no volar: rachas 45 km/h». Antes había
+  que buscarlo en la tabla de horas.
+- Sale también al compartir, menos si lo único que pasa es que anochece.
+
 ## 0.71.0 · 26-12-2026
 
 - **¿Cuánto se equivoca el viento contigo?** Al apuntar un vuelo puedes poner

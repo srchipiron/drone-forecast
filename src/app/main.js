@@ -4,7 +4,7 @@ import { cielo } from '../motor/cielo.js';
 import { capasNubes, celdasEnHora, luzNubes, textoCapas, urlWindyNubes } from '../motor/nubes.js';
 import { celdasVeredicto, flechasViento, resumenVeredictos } from '../motor/rejilla.js';
 import { sentidoDeslizar } from '../motor/gestos.js';
-import { textoCompartir } from '../motor/compartir.js';
+import { textoCompartir, textoHasta } from '../motor/compartir.js';
 import { informeDiagnostico } from '../motor/diagnostico.js';
 import { alturasZona, aplica, valorarZonas } from '../motor/enaire.js';
 import { VALORACIONES, anadirEntrada, crearEntrada, MEDIDO_MAXIMO, SESGO_NOTABLE, diarioCSV, diarioValido, resumenDiario, vientoMedidoFrentePrevisto } from '../motor/diario.js';
@@ -577,6 +577,8 @@ function pintarAhora(p) {
   // debajo. El lector de pantalla oye la razón entera.
   const corta = malos.length > 2 ? listaY(malos.map((f, i) => (i ? f.nombre.toLowerCase() : f.nombre))) : razon;
   const hoy = p.dias[0];
+  // Estando ya en el sitio: cuánto aguanta esto y por qué se acaba.
+  const hasta = p.actual ? textoHasta(p) : '';
   el.className = `tarjeta veredicto ${h.estado}`;
   el.innerHTML = `
     <div class="cartel">
@@ -585,6 +587,7 @@ function pintarAhora(p) {
         <p class="grande">${ESTADOS[h.estado].texto}</p>
         <p class="razon">${esc(corta)}</p>
         <p class="cuando">${p.actual ? 'Ahora' : 'Próxima hora'} · ${esc(hora(h.ms, p.zona))} · ${moto ? `en moto a ${esc(p.ajustes.moto.velocidad)} km/h` : `${esc(p.dron.nombre)} a ${esc(p.ajustes.altitud)} m`}</p>
+        ${hasta ? `<p class="hasta">${esc(hasta)}</p>` : ''}
         ${lineaCielo(h)}
       </div>
     </div>
@@ -610,7 +613,7 @@ function pintarAhora(p) {
   const anuncio = `${h.ms}-${h.estado}`;
   if (anuncio !== estado.ultimoVeredicto) {
     estado.ultimoVeredicto = anuncio;
-    $('#anuncio').textContent = `${ESTADOS[h.estado].texto}. ${razon}`;
+    $('#anuncio').textContent = `${ESTADOS[h.estado].texto}. ${razon}${hasta ? `. ${hasta}` : ''}`;
   }
 }
 

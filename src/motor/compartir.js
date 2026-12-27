@@ -17,6 +17,27 @@ function ventana(d, zona) {
   return `${fmtHora(v.inicio, zona)}–${fmtHora(v.fin, zona)}${v.estado === 'precaucion' ? ' (con precaución)' : ''}`;
 }
 
+// «Turbulencia» → «turbulencia», pero «Índice Kp» → «índice Kp».
+const minuscula = (s) => String(s).replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase());
+// «45 km/h O»: en una frase, la O de oeste se lee como «o».
+const sinRumbo = (s) => String(s).replace(/ [NSEO]{1,3}$/, '');
+const LUZ = { precaucion: 'poca luz', no: 'de noche' };
+const LUEGO = { precaucion: 'con precaución', no: 'no volar' };
+const LUEGO_MOTO = { precaucion: 'con precaución', no: 'mejor no salir' };
+
+/**
+ * «Así hasta las 12:00; luego, no volar: rachas 45 km/h». '' si no hay cambio.
+ * @param {object} p  construirPrevision()
+ */
+export function textoHasta(p) {
+  const x = p.hasta;
+  if (!x) return '';
+  // Los dos primeros: van en orden de importancia (viento, rachas…).
+  const causas = x.factores.map((f) => (f.id === 'luz' ? LUZ[f.estado] : `${minuscula(f.nombre)} ${minuscula(f.id === 'viento' ? sinRumbo(f.valor) : f.valor)}`));
+  const vistas = causas.length > 2 ? `${causas.slice(0, 2).join(', ')} y ${causas.length - 2} más` : causas.join(' y ');
+  return `Así hasta las ${fmtHora(x.ms, p.zona)}; luego, ${(p.ajustes.uso === 'moto' ? LUEGO_MOTO : LUEGO)[x.estado]}: ${vistas}`;
+}
+
 /**
  * @param {object} p  construirPrevision()
  * @param {{nombre: string}} lugar
@@ -31,6 +52,8 @@ export function textoCompartir(p, lugar, url = '') {
     const malos = h.factores.filter((f) => f.estado === h.estado && h.estado !== 'ok').map((f) => `${f.nombre.toLowerCase()} ${f.valor}`);
     l.push(`Ahora (${fmtHora(h.ms, p.zona)}): ${(moto ? VEREDICTO_MOTO : VEREDICTO)[h.estado]}${malos.length ? ` — ${malos.join(', ')}` : ''}`);
     l.push(`Viento ${fmtViento(h.vientoAlt, u)}, rachas ${fmtViento(h.rachaAlt, u)}`);
+    // Que anochece ya lo dice la ventana de hoy.
+    if (p.hasta?.factores.some((f) => f.id !== 'luz')) l.push(textoHasta(p));
   }
   l.push(`Mejor ventana hoy: ${ventana(p.dias[0], p.zona)}`);
   if (p.dias[1]) l.push(`Mañana: ${ventana(p.dias[1], p.zona)}`);

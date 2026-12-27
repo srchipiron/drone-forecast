@@ -223,6 +223,25 @@ test('próxima ventana: la primera verde de los días que vienen; si no hay verd
   assert.equal(proximaVentana([{ clave: 'a', ventana: null }]), null);
 });
 
+test('hasta cuándo: la primera hora peor que la de ahora, sin prometer lo que no se sabe', async () => {
+  const { hastaCuando } = await import('../src/motor/ventanas.js');
+  const H = 3600000;
+  const x = (k, estado, factores = [{ id: 'rachas', estado }, { id: 'viento', estado: 'ok' }]) => ({ ms: k * H, estado, factores });
+  const de = (...e) => { const hs = e.map((s, k) => x(k, s)); return hastaCuando(hs, hs[0]); };
+  const r = de('ok', 'ok', 'precaucion', 'no');
+  assert.deepEqual([r.ms / H, r.estado, r.factores.map((f) => f.id)], [2, 'precaucion', ['rachas']], 'solo lo que la estropea');
+  assert.equal(de('precaucion', 'ok', 'precaucion', 'no').ms / H, 3, 'en ámbar, otra ámbar no es peor');
+  assert.equal(de('no', 'no'), null);
+  assert.equal(de('ok', 'ok'), null);
+  assert.equal(de('ok', 'sin-dato', 'no'), null, 'con un hueco sin datos no se promete nada');
+  const hueco = [x(0, 'ok'), x(3, 'no')];
+  assert.equal(hastaCuando(hueco, hueco[0]), null, 'ni si faltan horas');
+  assert.equal(de('ok', ...Array(11).fill('ok'), 'no').ms / H, 12);
+  assert.equal(de('ok', ...Array(12).fill('ok'), 'no'), null, 'a más de una jornada no se dice');
+  assert.equal(hastaCuando([x(0, 'ok')], null), null);
+  assert.equal(hastaCuando([x(0, 'no'), x(1, 'ok'), x(2, 'no')], x(1, 'ok')).ms / H, 2, 'las horas pasadas no cuentan');
+});
+
 test('mis drones: el veredicto de ahora con cada uno de los otros drones del piloto', () => {
   // 7 m/s a 10 m → ~9,8 a 120 m: ámbar para el Mini 5 Pro (12 m/s), rojo para el Neo (8 m/s), verde para el ANAFI UKR (15 m/s).
   const meteo = leerPrevision(respuestaOpenMeteo({ viento: 7, racha: 7 }));

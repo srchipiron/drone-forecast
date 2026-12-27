@@ -8,6 +8,7 @@ import { extname, join, normalize } from 'node:path';
 import { execSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { AHORA, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
 
 function cargarPlaywright() {
   const require = createRequire(import.meta.url);
@@ -1859,6 +1860,31 @@ try {
     assert.match(await p7.textContent('#estado-aviso'), /no lo tiene registrado[^]*Vuelve a activarlo/);
     assert.equal(await p7.locator('#aj-aviso').isChecked(), false);
     await ctx7.close();
+  }
+  // Hasta cuándo aguanta lo de ahora: a las 10:30 en calma y a las 13:00, rachas.
+  {
+    const ctxH = await navegador.newContext({ timezoneId: 'Europe/Madrid', locale: 'es-ES', viewport: { width: 320, height: 700 }, serviceWorkers: 'block' });
+    await ctxH.route(/^https:/, (x) => {
+      const u = new URL(x.request().url());
+      return u.hostname === 'api.open-meteo.com' && u.pathname.endsWith('/forecast') ? x.fulfill({ json: respuestaOpenMeteo({ viento: 3, racha: (k) => (k % 24 < 13 ? 4 : 25) }) }) : x.abort();
+    });
+    // Las órbitas de la prueba son de hoy, no de la fecha fija: sin ellas.
+    await ctxH.route('**/data/gnss.json', (x) => x.abort());
+    await ctxH.addInitScript(() => localStorage.setItem('drone-forecast:lugar', JSON.stringify({ nombre: 'Madrid', zona: '', lat: 40.4168, lon: -3.7038 })));
+    const pH = await ctxH.newPage();
+    pH.on('pageerror', (e) => errores.push(e.message));
+    await pH.clock.setFixedTime(AHORA);
+    await pH.goto(url);
+    await pH.locator('#ahora .cartel').waitFor();
+    assert.match(await pH.textContent('#ahora .cartel .hasta'), /^Así hasta las 13:00; luego, no volar: rachas \d+ km\/h$/);
+    assert.match(await pH.textContent('#anuncio'), /Así hasta las 13:00/, 'el lector de pantalla también lo oye');
+    assert.ok(await pH.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'cabe a 320 px');
+    // A las 14:30 ya está en rojo: no hay nada que aguante.
+    await pH.clock.setFixedTime(AHORA + 4 * 3600000);
+    await pH.reload();
+    await pH.locator('#ahora.no .cartel').waitFor();
+    assert.equal(await pH.locator('#ahora .hasta').count(), 0);
+    await ctxH.close();
   }
   // Próxima ventana: dice el día y las horas, y tocarla lleva a ese día.
   const proxima = p6.locator('#ahora .ventana-hoy button');

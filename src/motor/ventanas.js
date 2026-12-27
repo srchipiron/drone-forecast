@@ -84,6 +84,31 @@ export function proximaVentana(dias) {
   return null;
 }
 
+const GRADO = { ok: 0, precaucion: 1, no: 2 };
+// Una jornada: más allá, saber cuándo cambia ya no decide si se despega ahora
+// (para eso están las ventanas de cada día).
+const HASTA_MAXIMO = 12 * 3600000;
+
+/**
+ * Hasta cuándo sigue como ahora: la primera hora que viene que empeora, y los
+ * factores que la estropean. null si ya está en rojo, si no empeora en las
+ * próximas 12 h o si antes falta algún dato (no se promete lo que no se sabe).
+ * @param {Array<{ms: number, estado: string, factores: object[]}>} horas  en orden
+ * @param {{ms: number, estado: string}|null} actual
+ * @returns {{ms: number, estado: string, factores: object[]}|null}
+ */
+export function hastaCuando(horas, actual) {
+  if (!actual || !(GRADO[actual.estado] < GRADO.no)) return null;
+  let previa = actual.ms;
+  for (const h of horas) {
+    if (h.ms <= actual.ms) continue;
+    if (h.ms - previa > 3600000 || h.ms - actual.ms > HASTA_MAXIMO || !(h.estado in GRADO)) return null;
+    if (GRADO[h.estado] > GRADO[actual.estado]) return { ms: h.ms, estado: h.estado, factores: h.factores.filter((f) => f.estado === h.estado) };
+    previa = h.ms;
+  }
+  return null;
+}
+
 // La palabra corta de cada factor para la tarjeta del día (cabe en la
 // tarjeta a 320 px: ninguna palabra más larga que «visibilidad»).
 const CORTO = {

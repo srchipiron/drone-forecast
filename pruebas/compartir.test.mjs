@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { textoCompartir } from '../src/motor/compartir.js';
+import { textoCompartir, textoHasta } from '../src/motor/compartir.js';
 import { leerPrevision } from '../src/motor/meteo.js';
 import { construirPrevision } from '../src/motor/prevision.js';
 import { AHORA, LUGAR, respuestaOpenMeteo } from './fixtures/sinteticos.mjs';
@@ -42,4 +42,18 @@ test('compartir: sin nada volable en toda la previsión, lo dice', () => {
   const t = textoCompartir(prev({ viento: 20, racha: 25 }), { nombre: 'Tarifa' });
   assert.match(t, /Sin ventana en los próximos 7 días/);
   assert.doesNotMatch(t, /Otros drones/, 'sin otros drones marcados no sale la línea');
+});
+
+test('hasta cuándo aguanta: la hora, el veredicto que viene y lo que lo estropea', () => {
+  const p = prev({ viento: 3, racha: (k) => (k % 24 < 13 ? 4 : 25) });
+  assert.match(textoHasta(p), /^Así hasta las 13:00; luego, no volar: rachas \d+ km\/h$/);
+  assert.ok(textoCompartir(p, { nombre: 'Getafe' }).includes(`\n${textoHasta(p)}\nMejor ventana hoy: 10:00–13:00`), 'va también al compartir');
+  // Sin el rumbo: «45 km/h O y rachas» se lee mal.
+  assert.match(textoHasta(prev({ viento: (k) => (k % 24 < 13 ? 3 : 20), racha: (k) => (k % 24 < 13 ? 4 : 25) })), /viento a 120 m \d+ km\/h y rachas \d+ km\/h$/);
+  // Que anochece se dice en la app; al compartir ya está en la ventana.
+  const calma = prev({ viento: 3, racha: 4 });
+  assert.match(textoHasta(calma), /^Así hasta las 2\d:00; luego, con precaución: poca luz$/);
+  assert.doesNotMatch(textoCompartir(calma, { nombre: 'Getafe' }), /Así hasta/);
+  // Ya en rojo no hay nada que aguante.
+  assert.equal(textoHasta(prev({ viento: 20, racha: 25 })), '');
 });

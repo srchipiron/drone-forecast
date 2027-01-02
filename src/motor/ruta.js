@@ -166,9 +166,11 @@ export function recorrido(ruta, muestras, previsiones, salida) {
 }
 
 // Cuánto «cuesta» un recorrido: primero el peor tramo; luego cuántos tramos no
-// están en verde (mejor una lluvia corta que media ruta mojada).
-function coste(r) {
-  return GRAVEDAD[r.estado] * 1000 + r.tramos.reduce((s, t) => s + GRAVEDAD[t.estado], 0);
+// están en verde (mejor una lluvia corta que media ruta mojada). A igualdad,
+// el que menos tramos tenga de noche: si llueve todo el día, todas las horas
+// empataban y salía la primera, las 00:00.
+export function coste(r) {
+  return GRAVEDAD[r.estado] * 1000 + r.tramos.reduce((s, t) => s + GRAVEDAD[t.estado] + (t.hora?.solElev < 0 ? 0.01 : 0), 0);
 }
 
 /**

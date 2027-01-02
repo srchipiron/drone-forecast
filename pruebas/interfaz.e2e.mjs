@@ -2066,11 +2066,11 @@ try {
       if (lats.length === 1) return x.fulfill({ json: meteo() });
       variosM.push(lats.length);
       // A lo largo de la ruta: por la tarde (desde las 12 UTC) llueve fuerte en todos los puntos.
-      return x.fulfill({ json: lats.map(() => {
+      return x.fulfill({ json: lats.map((la) => {
         const m = meteo();
         // Por la hora UTC, no por la posición en la lista: si no, la prueba
         // depende de a qué hora se lance.
-        const tarde = (t) => new Date(t * 1000).getUTCHours() >= 12;
+        const tarde = (t) => new Date(t * 1000).getUTCHours() >= 12 || Number(la) > 42; // y en el norte, a todas horas
         m.hourly.precipitation = m.hourly.time.map((t) => (tarde(t) ? 5 : 0));
         m.hourly.precipitation_probability = m.hourly.time.map((t) => (tarde(t) ? 90 : 5));
         m.hourly.weather_code = m.hourly.time.map((t) => (tarde(t) ? 63 : 1));
@@ -2147,15 +2147,41 @@ try {
     assert.match(await tarjeta.locator('.ruta-datos').textContent(), /^\d+ km · .* a 80 km\/h con paradas$/);
     assert.ok(variosM.length >= 1 && variosM[0] >= 2, 'el tiempo de varios puntos de la ruta en una sola descarga');
     // La mejor salida de cada día esquiva la lluvia de la tarde: sale y llega por la mañana.
-    const salidas = tarjeta.locator('[data-ruta-salida]');
+    const salidas = tarjeta.locator('.ruta-salidas [data-ruta-salida]');
     assert.ok((await salidas.count()) >= 5, 'una mejor salida por día');
     const ms = Number(await salidas.nth(1).getAttribute('data-ms'));
     assert.ok(new Date(ms).getUTCHours() < 12, `mañana sale a las ${new Date(ms).toISOString()}`);
     await salidas.nth(1).click();
     assert.match(await tarjeta.locator('.ruta-veredicto strong').textContent(), /^✓ Saliendo el .*: Buen momento$/);
     // Saliendo a las 13 UTC, todo el camino con lluvia fuerte.
-    const tarde = await tarjeta.locator('[data-ruta-hora] option').evaluateAll((os) => os.map((o) => o.value).find((v) => v && new Date(Number(v)).getUTCHours() === 13));
-    await tarjeta.locator('[data-ruta-hora]').selectOption(tarde);
+    // Las horas que se comparan son las de ese día, y cada una con su lluvia.
+    const horasDia = tarjeta.locator('.ruta-horas button');
+    const tarde = await horasDia.evaluateAll((bs) => bs.findIndex((x) => new Date(Number(x.dataset.ms)).getUTCHours() === 13));
+    assert.match(await horasDia.nth(tarde).textContent(), /lluvia 90 %/);
+    await horasDia.nth(tarde).click();
+    assert.equal(await horasDia.nth(tarde).getAttribute('aria-pressed'), 'true');
+    assert.ok(await horasDia.nth(tarde).evaluate((x) => x === document.activeElement), 'repintar no pierde el foco');
+    assert.ok(await horasDia.nth(tarde).evaluate((x) => { const [a, b] = [x.getBoundingClientRect(), x.parentElement.getBoundingClientRect()]; return a.left >= b.left - 1 && a.right <= b.right + 1; }), 'ni mueve la tira de horas');
+    assert.ok(await pm.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'las tiras se deslizan: la página no se ensancha');
+    // El tiempo por el camino: abierto en la ruta recién creada, y al tocarlo dice los números de ese sitio.
+    const camino = tarjeta.locator('.camino');
+    assert.ok(await camino.isVisible());
+    assert.match(await camino.textContent(), /probabilidad de hasta el 90 %/);
+    assert.match(await camino.locator('.camino-viento').textContent(), /^\d+ % del camino con viento de cara, \d+ % de costado y \d+ % a favor\.$/);
+    const grafica = camino.locator('.camino-graficas svg').nth(2);
+    await grafica.scrollIntoViewIfNeeded();
+    const cg = await grafica.boundingBox();
+    await pm.mouse.click(cg.x + cg.width - 4, cg.y + cg.height / 2);
+    assert.match(await camino.locator('.camino-punto').textContent(), /Llegada · \d\d:\d\d .*lluvia 90 %.*viento \d+ km\/h de costado por la izquierda · rachas/);
+    assert.equal(await camino.locator('.cursor[visibility="visible"]').count(), 5, 'la misma raya en todas las gráficas');
+    // La vuelta: los mismos sitios al revés, sin descargar nada, y el viento por el otro lado.
+    const descargas = variosM.length;
+    await tarjeta.locator('[data-invertir-ruta]').click();
+    assert.match(await tarjeta.locator('.ruta-sentido').textContent(), /Viaje de vuelta/);
+    assert.match(await tarjeta.locator('.ruta-tramos').textContent(), /de costado por la derecha/);
+    assert.equal(variosM.length, descargas);
+    await tarjeta.locator('[data-invertir-ruta]').click();
+    assert.ok(await pm.locator('#cual-ruta').isHidden(), 'con una sola ruta no hay nada que comparar');
     assert.match(await tarjeta.locator('.ruta-veredicto').getAttribute('class'), /\b(no|precaucion)\b/);
     assert.match(await tarjeta.locator('.ruta-veredicto').textContent(), /lluvia/i);
     // En el mapa, cada tramo con su color: saliendo a las 13 UTC, toda la ruta con lluvia.
@@ -2166,6 +2192,7 @@ try {
     assert.ok(clasesTarde.length >= 1 && clasesTarde.every((c) => /t-(no|precaucion)/.test(c)), clasesTarde.join(', '));
     assert.equal(await tarjeta.locator('.mapa-ruta-tarjeta .ruta-borde').count(), 1, 'con su borde claro debajo');
     assert.equal(await tarjeta.locator('.mapa-ruta-tarjeta .ruta-extremo').count(), 2, 'solo salida y llegada marcadas');
+    assert.ok((await tarjeta.locator('.mapa-ruta-tarjeta .mapa-flechas .flecha').count()) >= 2, 'con las flechas del viento');
     assert.match(await tarjeta.locator('.mapa-ruta-tarjeta .ruta-trozo').first().getAttribute('d'), /^M[\d.-]+ [\d.-]+L/);
     // Al elegir la mejor salida de la mañana, el mismo mapa (no uno nuevo) se pone en verde.
     await tarjeta.locator('.mapa-ruta-tarjeta').evaluate((x) => (x.dataset.marcaPrueba = '1'));
@@ -2195,6 +2222,22 @@ try {
     assert.equal(await pm.title(), 'Moto Forecast');
     await pm.click('#pestana-rutas');
     await pm.locator('#lista-rutas .ruta .ruta-veredicto').waitFor();
+    // Con otra ruta por el norte, donde no para de llover: qué ruta hacer, y un toque la elige.
+    await pm.evaluate(() => {
+      const r = JSON.parse(localStorage.getItem('drone-forecast:rutas'));
+      localStorage.setItem('drone-forecast:rutas', JSON.stringify([{ ...r[0], id: 'norte', nombre: 'Norte <b>x</b>', puntos: [{ lat: 43.2, lon: -4 }, { lat: 43.4, lon: -3.8 }] }, ...r]));
+    });
+    await pm.reload();
+    await pm.locator('#ahora .cartel').waitFor();
+    await pm.click('#pestana-rutas');
+    const cual = pm.locator('#cual-ruta .cual-lista [data-ruta-elegir]');
+    await cual.nth(1).waitFor();
+    assert.ok((await cual.allTextContents()).every((x) => /A Toledo, a las \d\d:00/.test(x)));
+    await cual.nth(1).click();
+    const elegidaR = pm.locator('#lista-rutas .ruta').nth(1);
+    assert.match(await elegidaR.locator('.ruta-veredicto strong').textContent(), /^✓ Saliendo el/);
+    assert.ok(await elegidaR.locator('.camino').isVisible());
+    assert.equal(await pm.locator('#lista-rutas h3 b').count(), 0, 'el nombre, escapado');
 
     // De vuelta a dron: vuelve todo lo del dron y se consulta ENAIRE.
     await pm.click('#pestana-ajustes');

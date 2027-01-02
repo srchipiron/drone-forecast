@@ -92,6 +92,15 @@ test('mejor salida de cada día: evita la lluvia y prefiere el día', () => {
   assert.ok(manana.salidas.some((s) => s.estado !== 'ok'), 'y alguna salida de ese día sí pilla lluvia o noche');
 });
 
+test('mejor salida con lluvia todo el día: de día, no a las 00:00', () => {
+  const r = aMano();
+  const m = muestrasRuta(r);
+  const p = previsiones(m, () => ({ lluvia: 5, prob: 90 }));
+  const d = mejoresSalidas(r, m, p, AHORA).find((x) => x.clave === '2026-06-22');
+  assert.equal(d.mejor.estado, 'precaucion');
+  assert.ok(d.mejor.tramos.every((t) => t.hora.solElev >= 0), new Date(d.mejor.salida).toISOString());
+});
+
 test('trozosRuta: la línea, cortada donde cambia el tiempo y sin huecos', async () => {
   const { crearRuta, trozosRuta } = await import('../src/motor/ruta.js');
   const { distanciaKm } = await import('../src/motor/traza.js');

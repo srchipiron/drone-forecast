@@ -1371,8 +1371,8 @@ dialog h3 { font-family: var(--letra); font-size: 1.1rem; font-weight: 700; marg
 
 .perfil-moto .selectores { grid-template-columns: minmax(0, 1fr); }
 
-.lista-rutas { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
-.ruta { border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.75rem; background: var(--tarjeta-2); display: grid; gap: 0.5rem; }
+.lista-rutas { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; }
+.ruta { border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.75rem; background: var(--tarjeta-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; }
 .ruta h3 { margin: 0; font-size: 1.05rem; }
 .ruta-datos { color: var(--suave); font-size: 0.85rem; }
 .ruta-veredicto { border-radius: var(--radio-pequeno); padding: 0.5rem 0.75rem; border: 1px solid var(--borde); background: var(--tarjeta); }
@@ -1394,8 +1394,55 @@ dialog h3 { font-family: var(--letra); font-size: 1.1rem; font-weight: 700; marg
 .ruta-tramos .no .marca { color: var(--no); }
 .ruta-tramos .sin-dato .marca { color: var(--sin-dato); }
 .ruta-tramos small { display: block; color: var(--suave); }
-.ruta-otra { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; font-size: 0.85rem; }
+.ruta h4 { margin: 0.2rem 0 0; }
+.ruta-datos, .ruta-veredicto { margin: 0; }
+.ruta .enlace, .cual-lista .enlace { color: var(--acento); text-align: left; }
+.ruta-sentido { display: flex; flex-wrap: wrap; gap: 0.3rem 0.75rem; align-items: center; justify-content: space-between; font-size: 0.85rem; color: var(--suave); }
+.ruta-consejo { margin: 0; font-weight: 600; font-size: 0.9rem; }
+/* relative: los textos ocultos de dentro se deslizan con la tira y no ensanchan la página. */
+.ruta-horas { position: relative; display: flex; gap: 0.3rem; overflow-x: auto; padding-bottom: 0.3rem; }
+.ruta-horas button { flex: none; display: grid; gap: 0.1rem; justify-items: start; min-width: 5.4rem; min-height: 44px; padding: 0.4rem 0.5rem; border: 1px solid var(--borde); border-radius: var(--radio-pequeno); background: var(--tarjeta); color: var(--texto); font-size: 0.78rem; text-align: left; white-space: nowrap; }
+.ruta-horas button.activo { border-color: var(--acento); box-shadow: inset 0 0 0 1px var(--acento); }
+.ruta-horas strong { font-size: 0.9rem; }
+.ruta-horas .ok, .cual-lista .ok { color: var(--ok); }
+.ruta-horas .precaucion, .cual-lista .precaucion { color: var(--precaucion); }
+.ruta-horas .no, .cual-lista .no { color: var(--no); }
+
+/* El tiempo por el camino: gráficas con los mismos km en horizontal. */
+.camino p { margin: 0; }
+.camino-punto { min-height: 2.8em; font-size: 0.88rem; line-height: 1.4; }
+.camino-graficas { touch-action: pan-y; cursor: crosshair; max-width: 640px; }
+.camino-graficas svg { display: block; width: 100%; height: auto; }
+.camino-titulo { font-size: 0.82rem; color: var(--suave); padding-top: 0.5rem; }
+.camino-titulo strong { color: var(--texto); }
+.camino-graficas path, .camino-graficas line { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.camino-graficas rect { stroke: none; }
+.camino-graficas .principal { stroke: var(--acento); stroke-width: 2.5; }
+.camino-graficas .segunda { stroke: var(--suave); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.camino-graficas .suelo { stroke: var(--borde); stroke-width: 1; }
+.camino-graficas .umbral { stroke: var(--precaucion); stroke-width: 1; stroke-dasharray: 2 3; }
+.camino-graficas .cursor { stroke: var(--texto); stroke-width: 1; }
+.camino-graficas .f-camino { stroke: var(--texto); stroke-width: 1.8; }
+.camino-graficas .barra { fill: var(--acento); }
+.camino-graficas .franja { fill: var(--separador); }
+.camino-graficas .franja.ok { fill: var(--ok); }
+.camino-graficas .franja.precaucion { fill: var(--precaucion); }
+.camino-graficas .franja.no { fill: var(--no); }
+.raya-discontinua::before { content: ''; display: inline-block; width: 1.1rem; margin-right: 0.25rem; vertical-align: middle; border-top: 2px dashed var(--suave); }
+.camino-eje { list-style: none; display: flex; justify-content: space-between; margin: 0; padding: 0; font-size: 0.78rem; color: var(--suave); }
+.camino-viento { padding: 0.5rem 0 0.2rem; font-size: 0.9rem; }
+
+.cual-ruta { border: 1px solid var(--borde); border-radius: var(--radio-pequeno); padding: 0.75rem; margin-bottom: 0.75rem; }
+.cual-ruta h3 { margin: 0 0 0.3rem; font-size: 1.05rem; }
+.cual-lista { list-style: none; margin: 0; padding: 0; }
+.cual-lista li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0.5rem; align-items: center; min-height: 40px; border-top: 1px solid var(--separador); font-size: 0.9rem; }
+.cual-lista .enlace { display: block; }
 .ruta-paradas { margin: 0; padding-left: 1.4rem; font-size: 0.9rem; display: grid; gap: 0.2rem; }
+
+/* Las flechas del viento, encima de la línea de la ruta. */
+.mapa-ruta-tarjeta .mapa-ruta { z-index: 0; }
+.mapa-ruta-tarjeta .mapa-flechas { z-index: 1; }
+.mapa-flechas .f-camino line, .mapa-flechas .f-camino polygon { stroke: #0b1220; fill: #0b1220; }
 
 /* La ruta en el mapa, por tramos. Las teselas son siempre claras: colores
    fijos y oscuros, y un trazo distinto por estado para no depender solo del

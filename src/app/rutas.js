@@ -3,11 +3,12 @@
 // El juicio de cada hora es el de construirPrevision (uso 'moto'); aquí solo
 // se descarga, se guarda y se pinta. Todo lo de fuera, escapado con `esc`.
 
-import { vientoRelativo } from '../motor/moto.js';
+import { alReves, esCircular, graficasCamino, mejorQue, mejorRutaPorDia, resumenTiempo, resumenViento } from '../motor/camino.js';
+import { RACHA_PRECAUCION, vientoRelativo } from '../motor/moto.js';
 import { construirPrevision } from '../motor/prevision.js';
 import { MAXIMO_RUTAS, crearRuta, horasHasta, kmRuta, mejoresSalidas, muestrasRuta, recorrido, rutasValidas, textoRuta, trozosRuta } from '../motor/ruta.js';
 import { MAX_PUNTOS, centroDe, leerTraza, zoomParaVer } from '../motor/traza.js';
-import { fmtHora, fmtViento } from '../motor/unidades.js';
+import { fmtHora, fmtViento, partesLocales } from '../motor/unidades.js';
 import { almacen } from './almacen.js';
 import { buscarLugar, cargarPrevisionVarios } from './datos.js';
 import { leerFicheroTraza } from './ficheros.js';
@@ -41,7 +42,9 @@ export function crearRutasUI({ esc, ajustes }) {
   // Cada vez que se abre el diálogo: un GPS que llega tarde no toca otra ruta.
   let turnoDialogo = 0;
   /** Los desplegables abiertos («id:mapa», «id:tramos»): repintar no los cierra. */
-  const abiertos = new Set();
+  const abiertos = new Set(rutas.length ? [`${rutas[0].id}:camino`] : []);
+  /** Las rutas que se están mirando en sentido contrario. */
+  const invertidas = new Set();
   /** Por id de ruta: su mapa ({caja, mapa}), que se conserva entre repintados. */
   const mapas = new Map();
   /** Por id de ruta: el último recorrido pintado (lo que colorea su mapa). */
@@ -117,6 +120,107 @@ export function crearRutasUI({ esc, ajustes }) {
       .join('')}</ol>`;
   }
 
+  // Las tres gráficas del camino. Cada una con una sola escala y los mismos km
+  // en horizontal; el número exacto de cada sitio sale al tocarlas.
+  function caminoHtml(ruta, r, zona) {
+    const u = ajustes().unidades;
+    const g = graficasCamino(r, { velocidad: ruta.velocidad });
+    const t = resumenTiempo(r);
+    if (t.tempMax === null) return '<p class="nota">Sin previsión para esa hora.</p>';
+    const grados = (a, b) => (Math.round(a) === Math.round(b) ? `${Math.round(a)} °C` : `${Math.round(a)} a ${Math.round(b)} °C`);
+    const marchas = g.puntos.map((p) => p.marcha).filter(Number.isFinite);
+    const conFrio = g.puntos.some((p) => Number.isFinite(p.marcha) && p.temp - p.marcha >= 1);
+    const svg = (dentro, alto = g.alto) => `<svg viewBox="0 0 ${g.ancho} ${alto}" aria-hidden="true">${dentro}<line class="cursor" x1="0" x2="0" y1="0" y2="${alto}" visibility="hidden"/></svg>`;
+    const suelo = `<line class="suelo" x1="6" x2="${g.ancho - 6}" y1="${g.alto - 6}" y2="${g.alto - 6}"/>`;
+    const flechas = g.puntos
+      .map((p) => (p.giro === null ? '' : `<path class="f-camino" transform="translate(${p.x} 10) rotate(${p.giro})" d="M0 6V-5M-3.5 -1.5L0 -6L3.5 -1.5"/>`))
+      .join('');
+    const v = resumenViento(r);
+    const ejes = [0, Math.floor((g.puntos.length - 1) / 2), g.puntos.length - 1].filter((i, k, a) => a.indexOf(i) === k && (k !== 1 || g.puntos.length > 2));
+    return `<div class="camino" data-camino="${esc(ruta.id)}">
+      <p class="camino-punto" role="status">Toca la gráfica para ver cada punto del camino.</p>
+      <div class="camino-graficas" role="group" aria-label="El tiempo a lo largo del camino. Los mismos datos, en «Tramo a tramo».">
+        ${svg(g.franjas.map((f) => `<rect class="franja ${f.estado}" x="${f.x}" y="0" width="${f.ancho}" height="8"/>`).join(''), 8)}
+        <p class="camino-titulo"><strong>Temperatura</strong> ${esc(grados(t.tempMin, t.tempMax))}${conFrio ? ` · <span class="raya-discontinua">en marcha notas ${esc(grados(Math.min(...marchas), Math.max(...marchas)))}</span>` : ''}</p>
+        ${svg(`${conFrio ? `<path class="segunda" d="${g.temp.marcha}"/>` : ''}<path class="principal" d="${g.temp.linea}"/>`)}
+        <p class="camino-titulo"><strong>Lluvia</strong> ${t.lluvia === null ? 'sin dato' : `probabilidad de hasta el ${Math.round(t.lluvia)} %`}</p>
+        ${svg(`${suelo}${g.lluvia.map((b) => `<rect class="barra" x="${b.x}" y="${b.y}" width="${b.ancho}" height="${b.alto}" rx="1.5"/>`).join('')}`)}
+        <p class="camino-titulo"><strong>Viento</strong> <span class="raya-discontinua">rachas de hasta ${esc(fmtViento(t.racha, u))}</span></p>
+        ${svg(`${suelo}<line class="umbral" x1="6" x2="${g.ancho - 6}" y1="${g.viento.yPrecaucion}" y2="${g.viento.yPrecaucion}"/><path class="segunda" d="${g.viento.rachas}"/><path class="principal" d="${g.viento.linea}"/>`)}
+        ${svg(flechas, 20)}
+        <ol class="camino-eje">${ejes.map((i) => `<li>${i === 0 ? '' : `km ${Math.round(g.puntos[i].km)} · `}${esc(fmtHora(g.puntos[i].ms, zona))}</li>`).join('')}</ol>
+      </div>
+      ${v ? `<p class="camino-viento"><strong>${v.cara} %</strong> del camino con viento de cara, <strong>${v.costado} %</strong> de costado y <strong>${v.cola} %</strong> a favor.</p>` : ''}
+      <p class="nota">Las flechas dicen cómo te da el viento yendo hacia arriba: si apunta hacia abajo, te da de cara. La raya naranja son rachas de precaución (${esc(fmtViento(RACHA_PRECAUCION, u))}).</p>
+    </div>`;
+  }
+
+  // El punto de la gráfica bajo el dedo (o el ratón): su hora y sus números.
+  function senalar(caja, clientX) {
+    const id = caja.closest('[data-camino]')?.dataset.camino;
+    const p = pintados.get(id);
+    const ruta = rutas.find((x) => x.id === id);
+    if (!p || !ruta) return;
+    const u = ajustes().unidades;
+    const g = graficasCamino(p.r, { velocidad: ruta.velocidad });
+    const { left, width } = caja.querySelector('svg').getBoundingClientRect();
+    const x = ((clientX - left) / width) * g.ancho;
+    const i = g.puntos.reduce((m, q, k) => (Math.abs(q.x - x) < Math.abs(g.puntos[m].x - x) ? k : m), 0);
+    const q = g.puntos[i];
+    for (const c of caja.querySelectorAll('.cursor')) {
+      c.setAttribute('x1', q.x);
+      c.setAttribute('x2', q.x);
+      c.setAttribute('visibility', 'visible');
+    }
+    const datosPunto = [
+      Number.isFinite(q.temp) ? `${Math.round(q.temp)} °C${q.temp - q.marcha >= 1 ? ` (en marcha notas ${Math.round(q.marcha)})` : ''}` : '',
+      Number.isFinite(q.lluvia) ? `lluvia ${Math.round(q.lluvia)} %${q.mm >= 0.1 ? ` (${q.mm.toFixed(1)} mm/h)` : ''}` : '',
+      Number.isFinite(q.viento) ? `viento ${fmtViento(q.viento, u)}${LADO[q.lado] ? ` ${LADO[q.lado]}` : ''}` : '',
+      Number.isFinite(q.racha) ? `rachas ${fmtViento(q.racha, u)}` : '',
+    ].filter(Boolean);
+    caja.parentElement.querySelector('.camino-punto').innerHTML = `<strong>${SIMBOLO[q.estado]} ${esc(nombreTramo(p.ruta, q, i, g.puntos.length))} · ${esc(fmtHora(q.ms, p.zona))}</strong> ${esc(datosPunto.join(' · ') || 'sin previsión')}`;
+  }
+
+  // Todas las horas de salida de un día, una al lado de otra, para comparar.
+  function horasHtml(ruta, d, sel, zona) {
+    const u = ajustes().unidades;
+    return `<div class="ruta-horas" data-desliza="${esc(ruta.id)}" role="group" aria-label="Todas las horas de salida de ese día">${d.salidas
+      .map((s) => {
+        const t = resumenTiempo(s);
+        const [a, b] = [Math.round(t.tempMin), Math.round(t.tempMax)];
+        return `<button type="button" class="${sel === s.salida ? 'activo' : ''}" aria-pressed="${sel === s.salida}" data-ruta-salida="${esc(ruta.id)}" data-ms="${s.salida}">
+          <strong class="${s.estado}"><span aria-hidden="true">${SIMBOLO[s.estado]}</span> ${esc(fmtHora(s.salida, zona))}</strong><span class="visualmente-oculto">${esc(ESTADO[s.estado])}</span>
+          <span>${a === b ? a : `${a}–${b}`} °C</span><span>lluvia ${t.lluvia === null ? '—' : `${Math.round(t.lluvia)} %`}</span><span>racha ${esc(fmtViento(t.racha, u))}</span></button>`;
+      })
+      .join('')}</div>`;
+  }
+
+  // Una ruta que estás mirando del revés lo dice en su nombre.
+  function nombreConSentido(id) {
+    const ruta = rutas.find((r) => r.id === id);
+    return invertidas.has(id) ? `${ruta.nombre} (${esCircular(ruta) ? 'al revés' : 'vuelta'})` : ruta.nombre;
+  }
+
+  // Con varias rutas: cuál pilla mejor tiempo cada día.
+  function cualHtml() {
+    const lista = rutas.filter((r) => pintados.get(r.id)?.dias.length).map((r) => ({ id: r.id, dias: pintados.get(r.id).dias }));
+    if (lista.length < 2) return '';
+    const nombre = nombreConSentido;
+    const zona = pintados.get(lista[0].id).zona;
+    const todos = mejorRutaPorDia(lista);
+    // Solo los días en que importa cuál elijas; los demás, en una línea.
+    const distintos = todos.filter((d) => d.mejores.length < d.de);
+    const filas = distintos
+      .map(
+        (d) => `<li><span>${esc(etiquetaDia(d.clave, zona))}</span><span>${d.mejores
+          .map((m) => `<button type="button" class="enlace" data-ruta-elegir="${esc(m.id)}" data-ms="${m.mejor.salida}"><strong class="${d.estado}">${SIMBOLO[d.estado]}</strong> ${esc(nombre(m.id))}, a las ${esc(fmtHora(m.mejor.salida, zona))}</button>`)
+          .join('')}</span></li>`,
+      )
+      .join('');
+    const resto = !distintos.length ? 'Estos días todas pillan el mismo tiempo: la que más te apetezca.' : `La que pilla mejor tiempo saliendo a su mejor hora. Tócala para verla.${distintos.length < todos.length ? ' Los demás días da igual cuál.' : ''}`;
+    return `<h3>¿Qué ruta hago?</h3>${filas ? `<ul class="cual-lista">${filas}</ul>` : ''}<p class="nota">${resto}</p>`;
+  }
+
   function veredictoHtml(r, zona, titulo) {
     const motivo = r.estado === 'ok' ? 'Todo el camino en verde.' : r.motivos.length ? `Por: ${r.motivos.join(', ').toLowerCase()}.` : '';
     // Dónde y cuándo empieza lo malo: el primer tramo con el peor estado.
@@ -124,6 +228,12 @@ export function crearRutasUI({ esc, ajustes }) {
     const donde = primero ? ` Desde el km ${Math.round(primero.km)}, hacia las ${fmtHora(primero.ms, zona)}.` : '';
     return `<div class="ruta-veredicto ${r.estado}"><strong>${SIMBOLO[r.estado]} ${esc(titulo)}: ${esc(ESTADO[r.estado])}</strong>
       <span>Llegas hacia las ${esc(fmtHora(r.llegada, zona))}${dia(r.llegada, zona) !== dia(r.salida, zona) ? ` del ${esc(dia(r.llegada, zona))}` : ''}. ${esc(motivo)}${esc(donde)}</span></div>`;
+  }
+
+  // «Hoy» y «Mañana» son los de la zona de la ruta.
+  function etiquetaDia(clave, zona) {
+    const de = (ms) => partesLocales(ms, zona).clave;
+    return clave === de(Date.now()) ? 'Hoy' : clave === de(Date.now() + 86400000) ? 'Mañana' : dia(Date.parse(`${clave}T12:00:00Z`), 'UTC');
   }
 
   function rutaHtml(ruta) {
@@ -137,37 +247,45 @@ export function crearRutasUI({ esc, ajustes }) {
       return `<li class="ruta" data-ruta="${esc(ruta.id)}">${cab}<p class="nota">${esc(texto)}</p>${d?.estado === 'error' ? `<div class="acciones"><button type="button" data-recargar-ruta="${esc(ruta.id)}">Reintentar</button></div>` : ''}${acciones}</li>`;
     }
     const ahora = Date.now();
-    const ps = previsiones(ruta, d, ahora);
+    const ida = { ruta, muestras: d.muestras, previsiones: previsiones(ruta, d, ahora) };
+    const vuelta = alReves(ruta, ida.muestras, ida.previsiones);
+    const inv = invertidas.has(ruta.id);
+    const [este, otro] = inv ? [vuelta, ida] : [ida, vuelta];
+    const ps = este.previsiones;
     const zona = ps[0].zona;
-    const dias = mejoresSalidas(ruta, d.muestras, ps, ahora);
+    const dias = mejoresSalidas(este.ruta, este.muestras, ps, ahora);
     // Una salida elegida que ya pasó vuelve a «ahora».
     if ((elegida.get(ruta.id) ?? Infinity) < ahora - 3600000) elegida.delete(ruta.id);
     const sel = elegida.get(ruta.id) ?? null;
-    const r = recorrido(ruta, d.muestras, ps, sel ?? ahora);
-    pintados.set(ruta.id, { r, dias, zona, elegida: sel !== null });
+    const r = recorrido(este.ruta, este.muestras, ps, sel ?? ahora);
+    pintados.set(ruta.id, { r, dias, zona, elegida: sel !== null, ruta: este.ruta });
+    // En una ruta circular, al revés es la misma excursión: si pilla mejor
+    // tiempo a la misma hora, se dice. (En las demás, es el viaje de vuelta.)
+    const circular = esCircular(ruta);
+    const mejorOtro = circular && mejorQue(recorrido(otro.ruta, otro.muestras, otro.previsiones, sel ?? ahora), r);
     const titulo = sel === null ? `Si sales ahora (${fmtHora(ahora, zona)})` : `Saliendo el ${dia(sel, zona)} a las ${fmtHora(sel, zona)}`;
-    const etiquetaDia = (clave, k) => (k === 0 && clave === ps[0].dias[0]?.clave ? 'Hoy' : k <= 1 && clave === ps[0].dias[1]?.clave ? 'Mañana' : dia(Date.parse(`${clave}T12:00:00Z`), 'UTC'));
     const botones = dias
       .map(
-        (x, k) => `<button type="button" class="${sel === x.mejor.salida ? 'activo' : ''}" data-ruta-salida="${esc(ruta.id)}" data-ms="${x.mejor.salida}">
-          <span>${esc(etiquetaDia(x.clave, k))}</span><strong class="${x.mejor.estado}">${SIMBOLO[x.mejor.estado]} ${esc(fmtHora(x.mejor.salida, zona))}</strong><span>llegas ${esc(fmtHora(x.mejor.llegada, zona))}</span></button>`,
+        (x) => `<button type="button" class="${sel === x.mejor.salida ? 'activo' : ''}" data-ruta-salida="${esc(ruta.id)}" data-ms="${x.mejor.salida}">
+          <span>${esc(etiquetaDia(x.clave, zona))}</span><strong class="${x.mejor.estado}">${SIMBOLO[x.mejor.estado]} ${esc(fmtHora(x.mejor.salida, zona))}</strong><span>llegas ${esc(fmtHora(x.mejor.llegada, zona))}</span></button>`,
       )
       .join('');
-    // Cualquier otra hora en punto que la previsión cubra entera.
-    const opciones = dias
-      .flatMap((x) => x.salidas)
-      .map((s) => `<option value="${s.salida}"${sel === s.salida ? ' selected' : ''}>${esc(dia(s.salida, zona))} ${esc(fmtHora(s.salida, zona))} ${SIMBOLO[s.estado]}</option>`)
-      .join('');
+    // El día que se compara hora a hora: el de la salida elegida o el primero.
+    const delDia = dias.find((x) => x.salidas.some((q) => q.salida === sel)) ?? dias[0];
     return `<li class="ruta" data-ruta="${esc(ruta.id)}">${cab}
+      <div class="ruta-sentido">${inv ? `<span>${circular ? 'En sentido contrario' : 'Viaje de vuelta'}</span>` : ''}<button type="button" class="boton-secundario" aria-pressed="${inv}" data-invertir-ruta="${esc(ruta.id)}">⇄ ${inv ? (circular ? 'Como la marcaste' : 'Ver la ida') : circular ? 'Hacerla al revés' : 'Ver la vuelta'}</button></div>
       ${veredictoHtml(r, zona, titulo)}
+      ${mejorOtro ? `<p class="ruta-consejo">⇄ A la misma hora pillas mejor tiempo ${inv ? 'en el otro sentido' : 'haciéndola al revés'}.</p>` : ''}
       ${r.completo ? '' : '<p class="nota">La previsión no llega hasta el final de la ruta a esa hora.</p>'}
       ${dias.length ? `<h4>Mejor hora para salir</h4><div class="ruta-salidas">${botones}</div>` : '<p class="nota">La previsión ya no cubre la ruta entera: prueba más tarde.</p>'}
-      <div class="ruta-otra"><label>Otra hora de salida <select data-ruta-hora="${esc(ruta.id)}"><option value="">Ahora</option>${opciones}</select></label></div>
+      ${delDia ? `<h4>${esc(etiquetaDia(delDia.clave, zona))}, hora a hora</h4>${horasHtml(ruta, delDia, sel, zona)}` : ''}
+      ${sel === null ? '' : `<div><button type="button" class="enlace" data-ruta-ahora="${esc(ruta.id)}">Ver cómo va si sales ahora</button></div>`}
+      <details data-plegar="${esc(ruta.id)}:camino"${abiertos.has(`${ruta.id}:camino`) ? ' open' : ''}><summary>El tiempo por el camino</summary>${caminoHtml(este.ruta, r, zona)}</details>
       <details data-plegar="${esc(ruta.id)}:mapa"${abiertos.has(`${ruta.id}:mapa`) ? ' open' : ''}><summary>Ver en el mapa</summary>
         <div class="mapa mapa-ruta-tarjeta" data-mapa-de="${esc(ruta.id)}"></div>
         <p class="leyenda-ruta"><span class="l-ok">Buen momento</span><span class="l-precaucion">Con precaución</span><span class="l-no">Mejor no salir</span></p>
-        <p class="nota">Cada tramo con el tiempo que tendrás al pasar por él${sel === null ? ' si sales ahora' : ''}.</p></details>
-      <details data-plegar="${esc(ruta.id)}:tramos"${abiertos.has(`${ruta.id}:tramos`) ? ' open' : ''}><summary>Tramo a tramo (${r.tramos.length} puntos)</summary>${tramosHtml(ruta, r, zona)}</details>
+        <p class="nota">Cada tramo con el tiempo que tendrás al pasar por él${sel === null ? ' si sales ahora' : ''}. Las flechas son el viento: hacia dónde sopla y su fuerza.</p></details>
+      <details data-plegar="${esc(ruta.id)}:tramos"${abiertos.has(`${ruta.id}:tramos`) ? ' open' : ''}><summary>Tramo a tramo (${r.tramos.length} puntos)</summary>${tramosHtml(este.ruta, r, zona)}</details>
       ${d.estado === 'error' ? `<p class="nota">No se pudo actualizar: es la previsión de ${esc(fmtHora(d.t, zona))}.</p>` : ''}
       ${acciones}</li>`;
   }
@@ -178,7 +296,23 @@ export function crearRutasUI({ esc, ajustes }) {
     if (!lista) return;
     pintadoEn = Date.now();
     pintados.clear();
+    // Repintar no mueve lo que estabas mirando: ni las tiras deslizadas ni el foco.
+    const deslizado = new Map([...lista.querySelectorAll('[data-desliza]')].map((x) => [x.dataset.desliza, x.scrollLeft]));
+    const foco = lista.contains(document.activeElement) ? document.activeElement : null;
+    const mismo = foco && ((x) => x.parentElement.className === foco.parentElement.className && JSON.stringify({ ...x.dataset }) === JSON.stringify({ ...foco.dataset }));
     lista.innerHTML = rutas.length ? rutas.map(rutaHtml).join('') : '<li class="nota">Aún no tienes rutas. Crea la primera con «Nueva ruta».</li>';
+    const cual = $('#cual-ruta');
+    cual.innerHTML = cualHtml();
+    cual.hidden = !cual.innerHTML;
+    for (const x of lista.querySelectorAll('[data-desliza]')) {
+      x.scrollLeft = deslizado.get(x.dataset.desliza) ?? 0;
+      // La hora elegida (con el botón del día, por ejemplo), siempre a la vista.
+      const activo = x.querySelector('.activo');
+      if (!activo) continue;
+      const [a, c] = [activo.getBoundingClientRect(), x.getBoundingClientRect()];
+      if (a.left < c.left || a.right > c.right) x.scrollLeft += a.left - c.left - (c.width - a.width) / 2;
+    }
+    if (mismo) [...lista.querySelectorAll('button')].find(mismo)?.focus({ preventScroll: true });
     for (const id of mapas.keys()) if (!rutas.some((r) => r.id === id)) mapas.delete(id);
     for (const hueco of lista.querySelectorAll('[data-mapa-de]')) if (abiertos.has(`${hueco.dataset.mapaDe}:mapa`)) ponerMapa(hueco);
   }
@@ -200,7 +334,14 @@ export function crearRutasUI({ esc, ajustes }) {
       m = { caja: hueco, mapa };
       mapas.set(id, m);
     }
-    m.mapa.ponerRuta(ruta.puntos, true, trozosRuta(ruta, pintados.get(id)?.r));
+    const p = pintados.get(id);
+    m.mapa.ponerRuta(ruta.puntos, true, trozosRuta(p?.ruta ?? ruta, p?.r));
+    const u = ajustes().unidades;
+    m.mapa.ponerFlechas(
+      (p?.r.tramos ?? [])
+        .filter((t) => Number.isFinite(t.hora?.dir10) && Number.isFinite(t.hora?.viento10))
+        .map((t) => ({ lat: t.lat, lon: t.lon, rumbo: (t.hora.dir10 + 180) % 360, clase: 'f-camino', texto: fmtViento(t.hora.viento10, u).split(' ')[0] })),
+    );
   }
 
   /** Al abrir la pestaña (o volver a ella): pide lo que falte o haya caducado. */
@@ -344,7 +485,10 @@ export function crearRutasUI({ esc, ajustes }) {
     if (editando) {
       mapas.delete(editando);
       elegida.delete(editando);
+      invertidas.delete(editando);
     }
+    // La que se acaba de guardar, con sus gráficas a la vista.
+    abiertos.add(`${nueva.id}:camino`);
     $('#dlg-ruta').close();
     mirar();
   }
@@ -379,6 +523,17 @@ export function crearRutasUI({ esc, ajustes }) {
       const ms = Number(a.ms);
       elegida.set(a.rutaSalida, elegida.get(a.rutaSalida) === ms ? null : ms);
       pintar();
+    } else if (a.rutaAhora) {
+      elegida.delete(a.rutaAhora);
+      pintar();
+    } else if (a.invertirRuta) {
+      if (!invertidas.delete(a.invertirRuta)) invertidas.add(a.invertirRuta);
+      pintar();
+    } else if (a.rutaElegir) {
+      elegida.set(a.rutaElegir, Number(a.ms));
+      abiertos.add(`${a.rutaElegir}:camino`);
+      pintar();
+      [...document.querySelectorAll('#lista-rutas .ruta')].find((x) => x.dataset.ruta === a.rutaElegir)?.scrollIntoView({ block: 'start' });
     } else if (a.compartirRuta) compartir(a.compartirRuta, b);
     else if (a.recargarRuta) {
       datos.delete(a.recargarRuta);
@@ -394,7 +549,7 @@ export function crearRutasUI({ esc, ajustes }) {
     const p = pintados.get(id);
     if (!ruta || !p) return;
     const url = `${location.href.split(/[?#]/)[0]}?uso=moto`;
-    const texto = textoRuta(ruta, p.r, p.dias, { zona: p.zona, elegida: p.elegida, url });
+    const texto = textoRuta({ ...p.ruta, nombre: nombreConSentido(id) }, p.r, p.dias, { zona: p.zona, elegida: p.elegida, url });
     try {
       if (navigator.share) await navigator.share({ title: `Moto Forecast · ${ruta.nombre}`, text: texto });
       else {
@@ -426,23 +581,21 @@ export function crearRutasUI({ esc, ajustes }) {
       },
       true,
     );
-    $('#lista-rutas').addEventListener('change', (e) => {
-      const s = e.target.closest('[data-ruta-hora]');
-      if (!s) return;
-      elegida.set(s.dataset.rutaHora, s.value ? Number(s.value) : null);
-      pintar();
-    });
+    for (const tipo of ['pointerdown', 'pointermove'])
+      $('#lista-rutas').addEventListener(tipo, (e) => {
+        const caja = e.target.closest('.camino-graficas');
+        if (caja) senalar(caja, e.clientX);
+      });
   }
 
   /**
    * Cada minuto, con la pestaña a la vista: descarga lo caducado (cargar
    * repinta al llegar) y repinta cada 10 min, para que «si sales ahora» y la
-   * mejor salida sigan siendo de ahora. No más a menudo: repintar cierra el
-   * desplegable de hora que estés tocando.
+   * mejor salida sigan siendo de ahora.
    */
   function tic() {
     for (const r of rutas) cargar(r);
-    if (Date.now() - pintadoEn >= 10 * 60000 && !$('#lista-rutas')?.contains(document.activeElement)) pintar();
+    if (Date.now() - pintadoEn >= 10 * 60000) pintar();
   }
 
   return { pintar, mirar, tic, clic, enlazar, cuantas: () => rutas.length, releer: () => ((rutas = rutasValidas(almacen.rutas())), mirar()), recargar: () => (datos.clear(), memoPrevisiones.clear(), mirar()) };

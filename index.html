@@ -27,6 +27,7 @@
   <link rel="modulepreload" href="src/motor/agenda.js">
   <link rel="modulepreload" href="src/motor/astro.js">
   <link rel="modulepreload" href="src/motor/aviso.js">
+  <link rel="modulepreload" href="src/motor/camino.js">
   <link rel="modulepreload" href="src/motor/cielo.js">
   <link rel="modulepreload" href="src/motor/codigos.js">
   <link rel="modulepreload" href="src/motor/compartir.js">
@@ -184,6 +185,7 @@
       <section id="rutas" class="tarjeta" aria-labelledby="titulo-rutas">
         <h2 id="titulo-rutas">Rutas</h2>
         <p class="nota">Marca tu ruta (en el mapa, buscando sitios o con un GPX de tu app de rutas): la app mira el tiempo a lo largo del camino, en la hora a la que pasarás por cada sitio, y te dice a qué hora salir.</p>
+        <div id="cual-ruta" class="cual-ruta" hidden></div>
         <ul id="lista-rutas" class="lista-rutas"></ul>
         <div class="acciones"><button type="button" data-accion="nueva-ruta">Nueva ruta</button></div>
       </section>

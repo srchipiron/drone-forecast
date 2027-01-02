@@ -35,6 +35,23 @@ Criterio de versión: `0.X.0` cuando cambia cómo decide la app o qué hace;
 - **Modo moto** (0.48.0): la misma previsión pensada para rodar, y rutas
   con la mejor hora de salida según el tiempo por el camino.
 
+## 0.73.0 · 02-01-2027
+
+En modo moto, las rutas enseñan el tiempo por el camino, como en Epic Ride
+Weather:
+
+- **El tiempo por el camino:** temperatura, lluvia y viento kilómetro a
+  kilómetro, a la hora a la que pasas por cada sitio. Toca la gráfica y te da
+  los números de ese punto.
+- **Cómo te da el viento:** flechas según hacia dónde vas y qué parte del
+  camino lo llevas de cara, de costado o a favor. En el mapa también salen.
+- **Compara horas de salida:** todas las del día, una al lado de otra, con su
+  temperatura, su lluvia y su racha.
+- **La ruta al revés o la vuelta,** con un toque. Si es circular y al revés
+  pillas mejor tiempo, te lo dice.
+- **¿Qué ruta hago?** Con dos rutas o más, cuál pilla mejor día y a qué hora.
+- Si un día llueve a todas horas, ya no propone salir a las 00:00.
+
 ## 0.72.0 · 27-12-2026
 
 - **Hasta qué hora aguanta esto:** el cartel de arriba te dice cuándo empeora y
